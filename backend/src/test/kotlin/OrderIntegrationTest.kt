@@ -1,0 +1,867 @@
+package com.orderflow
+
+import com.orderflow.auth.LoginRequest
+import com.orderflow.auth.LoginResponse
+import com.orderflow.auth.PasswordHasher
+import com.orderflow.orders.AvailableOrderResponse
+import com.orderflow.orders.CreateOrderItemRequest
+import com.orderflow.orders.CreateOrderRequest
+import com.orderflow.orders.OrderResponse
+import com.orderflow.products.CreateProductRequest
+import com.orderflow.products.ProductResponse
+import io.ktor.client.HttpClient
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.config.ApplicationConfig
+import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.Json
+import java.sql.DriverManager
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class OrderIntegrationTest {
+
+    private val testPassword = "IntegrationTest123!"
+
+    private data class TestUser(
+        val id: UUID = UUID.randomUUID(),
+        val role: String
+    ) {
+        val accessCode: String
+            get() = "TEST-$id"
+    }
+
+    @Test
+    fun testOrderManagementWorkflow() {
+
+        val dbUrl =
+            "jdbc:postgresql://localhost:5432/orderflow_test"
+
+        require(System.getenv("DB_URL") == dbUrl)
+        require(System.getenv("DB_ENABLED") == "true")
+        require(System.getenv("DB_USER") == "orderflow_user")
+        require(System.getenv("BOOTSTRAP_MANAGER") != "true")
+
+        val dbUser = "orderflow_user"
+
+        val dbPassword = System.getenv("DB_PASSWORD")
+            ?: error("DB_PASSWORD is missing")
+
+        val marker = "OrderTest-${UUID.randomUUID()}"
+
+        val manager = TestUser(role = "MANAGER")
+        val otherManager = TestUser(role = "MANAGER")
+        val courier1 = TestUser(role = "COURIER")
+        val courier2 = TestUser(role = "COURIER")
+
+        val users = listOf(
+            manager,
+            otherManager,
+            courier1,
+            courier2
+        )
+
+        testApplication {
+
+            environment {
+                config = ApplicationConfig("application.conf")
+            }
+
+            startApplication()
+
+            try {
+
+                // Create test users and wallets
+
+                DriverManager.getConnection(
+                    dbUrl, dbUser, dbPassword
+                ).use { connection ->
+
+                    for (user in users) {
+
+                        val userSql = """
+                            INSERT INTO users (
+                                id,
+                                first_name,
+                                last_name,
+                                phone_number,
+                                access_code,
+                                password_hash,
+                                role,
+                                must_change_password
+                            )
+                            VALUES (
+                                ?, ?, ?, '000',
+                                ?, ?, ?, FALSE
+                            )
+                        """.trimIndent()
+
+                        connection.prepareStatement(userSql)
+                            .use { statement ->
+
+                                statement.setObject(1, user.id)
+                                statement.setString(2, marker)
+                                statement.setString(3, user.role)
+                                statement.setString(
+                                    4,
+                                    user.accessCode
+                                )
+                                statement.setString(
+                                    5,
+                                    PasswordHasher.hash(testPassword)
+                                )
+                                statement.setString(6, user.role)
+
+                                statement.executeUpdate()
+                            }
+
+                        if (user.role == "COURIER") {
+
+                            connection.prepareStatement(
+                                """
+                                INSERT INTO wallets (courier_id)
+                                VALUES (?)
+                                """.trimIndent()
+                            ).use { statement ->
+
+                                statement.setObject(1, user.id)
+                                statement.executeUpdate()
+                            }
+                        }
+                    }
+                }
+
+                // Authenticate test users
+
+                val managerToken = client.login(
+                    manager.accessCode
+                )
+
+                val otherManagerToken = client.login(
+                    otherManager.accessCode
+                )
+
+                val courierToken1 = client.login(
+                    courier1.accessCode
+                )
+
+                val courierToken2 = client.login(
+                    courier2.accessCode
+                )
+
+                // Create two products
+
+                val product1 = client.createTestProduct(
+                    name = "Test Product 1",
+                    article = "$marker-P1",
+                    price = 850,
+                    token = managerToken
+                )
+
+                val product2 = client.createTestProduct(
+                    name = "Test Product 2",
+                    article = "$marker-P2",
+                    price = 675,
+                    token = managerToken
+                )
+
+                val orderRequest = CreateOrderRequest(
+                    customerName = "Test Customer",
+                    customerPhone = "+992000000000",
+                    deliveryAddress = "Test Address",
+                    items = listOf(
+                        CreateOrderItemRequest(
+                            productId = product1.id,
+                            quantity = 2
+                        ),
+                        CreateOrderItemRequest(
+                            productId = product2.id,
+                            quantity = 1
+                        )
+                    ),
+                    courierReward = 250,
+                    notes = "Integration test"
+                )
+
+                // 1. Create order
+
+                val order = client.createTestOrder(
+                    request = orderRequest,
+                    token = managerToken
+                )
+
+                assertEquals("AVAILABLE", order.status)
+                assertEquals(2375L, order.totalAmount)
+                assertEquals(250L, order.courierReward)
+                assertEquals(2, order.items.size)
+                assertNull(order.courierId)
+
+                val orderId = order.id
+
+                val managerPath =
+                    "/manager/orders/$orderId"
+
+                val courierPath =
+                    "/courier/orders/$orderId"
+
+                // 2. Manager order list
+
+                val managerOrders = client.get(
+                    "/manager/orders?status=AVAILABLE"
+                ) {
+                    bearerAuth(managerToken)
+                }
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    managerOrders.status
+                )
+
+                val orders =
+                    Json.decodeFromString<List<OrderResponse>>(
+                        managerOrders.bodyAsText()
+                    )
+
+                assertTrue(orders.any {
+                    it.id == orderId
+                })
+
+                // 3. Get order details
+
+                val details = client.get(managerPath) {
+                    bearerAuth(managerToken)
+                }
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    details.status
+                )
+
+                val orderDetails =
+                    Json.decodeFromString<OrderResponse>(
+                        details.bodyAsText()
+                    )
+
+                assertEquals(2375L, orderDetails.totalAmount)
+                assertEquals(2, orderDetails.items.size)
+
+                // 4. Other manager cannot access order
+
+                assertEquals(
+                    HttpStatusCode.NotFound,
+                    client.get(managerPath) {
+                        bearerAuth(otherManagerToken)
+                    }.status
+                )
+
+                // 5. Request without authentication
+
+                assertEquals(
+                    HttpStatusCode.Unauthorized,
+                    client.get("/manager/orders").status
+                )
+
+                // 6. Courier cannot access manager API
+
+                assertEquals(
+                    HttpStatusCode.Forbidden,
+                    client.get("/manager/orders") {
+                        bearerAuth(courierToken1)
+                    }.status
+                )
+
+                // 7. Available orders
+
+                val availableResponse = client.get(
+                    "/courier/orders/available"
+                ) {
+                    bearerAuth(courierToken1)
+                }
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    availableResponse.status
+                )
+
+                val availableOrders =
+                    Json.decodeFromString<
+                            List<AvailableOrderResponse>
+                            >(availableResponse.bodyAsText())
+
+                assertTrue(availableOrders.any {
+                    it.id == orderId
+                })
+
+                // 8. Two couriers accept concurrently
+
+                val acceptResults = coroutineScope {
+
+                    val first = async {
+                        client.orderAction(
+                            "$courierPath/accept",
+                            courierToken1
+                        )
+                    }
+
+                    val second = async {
+                        client.orderAction(
+                            "$courierPath/accept",
+                            courierToken2
+                        )
+                    }
+
+                    listOf(first.await(), second.await())
+                }
+
+                assertEquals(
+                    listOf(200, 409),
+                    acceptResults.map {
+                        it.status.value
+                    }.sorted()
+                )
+
+                val firstWon =
+                    acceptResults[0].status ==
+                            HttpStatusCode.OK
+
+                val winnerToken =
+                    if (firstWon) courierToken1
+                    else courierToken2
+
+                val loserToken =
+                    if (firstWon) courierToken2
+                    else courierToken1
+
+                val winnerId =
+                    if (firstWon) courier1.id
+                    else courier2.id
+
+                val loserId =
+                    if (firstWon) courier2.id
+                    else courier1.id
+
+                // 9. Accepted order is hidden
+
+                val afterAccept = client.get(
+                    "/courier/orders/available"
+                ) {
+                    bearerAuth(winnerToken)
+                }
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    afterAccept.status
+                )
+
+                val remainingOrders =
+                    Json.decodeFromString<
+                            List<AvailableOrderResponse>
+                            >(afterAccept.bodyAsText())
+
+                assertFalse(remainingOrders.any {
+                    it.id == orderId
+                })
+
+                // 10. Wrong courier cannot release order
+
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.orderAction(
+                        "$courierPath/release",
+                        loserToken
+                    ).status
+                )
+
+                // 11. Assigned courier releases order
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    client.orderAction(
+                        "$courierPath/release",
+                        winnerToken
+                    ).status
+                )
+
+                // 12. Accept order again
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    client.orderAction(
+                        "$courierPath/accept",
+                        winnerToken
+                    ).status
+                )
+
+                // 13. Start delivery
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    client.orderAction(
+                        "$courierPath/start",
+                        winnerToken
+                    ).status
+                )
+
+                // 14. Release after delivery starts
+
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.orderAction(
+                        "$courierPath/release",
+                        winnerToken
+                    ).status
+                )
+
+                // 15. Wrong courier cannot complete delivery
+
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.orderAction(
+                        "$courierPath/complete",
+                        loserToken
+                    ).status
+                )
+
+                // 16. Complete delivery
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    client.orderAction(
+                        "$courierPath/complete",
+                        winnerToken
+                    ).status
+                )
+
+                // 17. Duplicate completion
+
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.orderAction(
+                        "$courierPath/complete",
+                        winnerToken
+                    ).status
+                )
+
+                // 18. Check delivered order
+
+                val deliveredResponse =
+                    client.get(managerPath) {
+                        bearerAuth(managerToken)
+                    }
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    deliveredResponse.status
+                )
+
+                val deliveredOrder =
+                    Json.decodeFromString<OrderResponse>(
+                        deliveredResponse.bodyAsText()
+                    )
+
+                assertEquals(
+                    "DELIVERED",
+                    deliveredOrder.status
+                )
+
+                assertEquals(
+                    winnerId.toString(),
+                    deliveredOrder.courierId
+                )
+
+                // 19. Verify wallet and transaction
+
+                DriverManager.getConnection(
+                    dbUrl, dbUser, dbPassword
+                ).use { connection ->
+
+                    val walletSql = """
+                        SELECT total_earnings
+                        FROM wallets
+                        WHERE courier_id = ?
+                    """.trimIndent()
+
+                    connection.prepareStatement(walletSql)
+                        .use { statement ->
+
+                            statement.setObject(1, winnerId)
+
+                            statement.executeQuery().use {
+
+                                assertTrue(it.next())
+
+                                assertEquals(
+                                    250L,
+                                    it.getLong("total_earnings")
+                                )
+                            }
+
+                            statement.setObject(1, loserId)
+
+                            statement.executeQuery().use {
+
+                                assertTrue(it.next())
+
+                                assertEquals(
+                                    0L,
+                                    it.getLong("total_earnings")
+                                )
+                            }
+                        }
+
+                    val transactionSql = """
+                        SELECT courier_id, amount
+                        FROM transactions
+                        WHERE order_id = ?
+                          AND type = 'EARNING'
+                    """.trimIndent()
+
+                    connection.prepareStatement(transactionSql)
+                        .use { statement ->
+
+                            statement.setObject(
+                                1,
+                                UUID.fromString(orderId)
+                            )
+
+                            statement.executeQuery().use {
+
+                                assertTrue(it.next())
+
+                                assertEquals(
+                                    250L,
+                                    it.getLong("amount")
+                                )
+
+                                assertEquals(
+                                    winnerId,
+                                    it.getObject(
+                                        "courier_id",
+                                        UUID::class.java
+                                    )
+                                )
+
+                                assertFalse(it.next())
+                            }
+                        }
+                }
+
+                // 20. Delivered order cannot be cancelled
+
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.orderAction(
+                        "$managerPath/cancel",
+                        managerToken
+                    ).status
+                )
+
+                // 21. Create and cancel another order
+
+                val cancelOrder = client.createTestOrder(
+                    orderRequest,
+                    managerToken
+                )
+
+                val cancelPath =
+                    "/manager/orders/${cancelOrder.id}/cancel"
+
+                assertEquals(
+                    HttpStatusCode.OK,
+                    client.orderAction(
+                        cancelPath,
+                        managerToken
+                    ).status
+                )
+
+                // 22. Duplicate cancellation
+
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.orderAction(
+                        cancelPath,
+                        managerToken
+                    ).status
+                )
+
+                // 23. Paid order cannot be cancelled
+
+                val paidOrder = client.createTestOrder(
+                    orderRequest,
+                    managerToken
+                )
+
+                DriverManager.getConnection(
+                    dbUrl, dbUser, dbPassword
+                ).use { connection ->
+
+                    val paymentSql = """
+                        INSERT INTO payments (
+                            order_id,
+                            amount,
+                            method,
+                            received_by_user_id
+                        )
+                        VALUES (?, ?, 'CARD', ?)
+                    """.trimIndent()
+
+                    connection.prepareStatement(paymentSql)
+                        .use { statement ->
+
+                            statement.setObject(
+                                1,
+                                UUID.fromString(paidOrder.id)
+                            )
+
+                            statement.setLong(2, 100L)
+
+                            statement.setObject(
+                                3,
+                                manager.id
+                            )
+
+                            statement.executeUpdate()
+                        }
+                }
+
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.orderAction(
+                        "/manager/orders/${paidOrder.id}/cancel",
+                        managerToken
+                    ).status
+                )
+
+            } finally {
+
+                // Clean up test data
+
+                DriverManager.getConnection(
+                    dbUrl, dbUser, dbPassword
+                ).use { connection ->
+
+                    connection.autoCommit = false
+
+                    try {
+
+                        val cleanupQueries = listOf(
+                            """
+                            DELETE FROM notifications
+                            WHERE order_id IN (
+                            SELECT id FROM orders
+                            WHERE manager_id = ?
+                            )
+                            """,
+
+                            """
+                            DELETE FROM transactions
+                            WHERE order_id IN (
+                                SELECT id FROM orders
+                                WHERE manager_id = ?
+                            )
+                            """,
+
+                            """
+                            DELETE FROM payments
+                            WHERE order_id IN (
+                                SELECT id FROM orders
+                                WHERE manager_id = ?
+                            )
+                            """,
+
+                            """
+                            DELETE FROM order_items
+                            WHERE order_id IN (
+                                SELECT id FROM orders
+                                WHERE manager_id = ?
+                            )
+                            """,
+
+                            """
+                            DELETE FROM orders
+                            WHERE manager_id = ?
+                            """
+                        )
+
+                        for (sql in cleanupQueries) {
+
+                            connection.prepareStatement(sql)
+                                .use { statement ->
+
+                                    statement.setObject(
+                                        1,
+                                        manager.id
+                                    )
+
+                                    statement.executeUpdate()
+                                }
+                        }
+
+                        connection.prepareStatement(
+                            """
+                            DELETE FROM products
+                            WHERE article IN (?, ?)
+                            """.trimIndent()
+                        ).use { statement ->
+
+                            statement.setString(
+                                1,
+                                "$marker-P1"
+                            )
+
+                            statement.setString(
+                                2,
+                                "$marker-P2"
+                            )
+
+                            statement.executeUpdate()
+                        }
+
+                        for (user in users) {
+
+                            connection.prepareStatement(
+                                """
+                                DELETE FROM wallets
+                                WHERE courier_id = ?
+                                """.trimIndent()
+                            ).use { statement ->
+
+                                statement.setObject(1, user.id)
+                                statement.executeUpdate()
+                            }
+
+                            connection.prepareStatement(
+                                "DELETE FROM users WHERE id = ?"
+                            ).use { statement ->
+
+                                statement.setObject(1, user.id)
+                                statement.executeUpdate()
+                            }
+                        }
+
+                        connection.commit()
+
+                    } catch (e: Exception) {
+
+                        connection.rollback()
+
+                        throw e
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun HttpClient.login(
+        accessCode: String
+    ): String {
+
+        val response = postJson(
+            "/auth/login",
+            LoginRequest(
+                accessCode,
+                testPassword
+            )
+        )
+
+        assertEquals(
+            HttpStatusCode.OK,
+            response.status
+        )
+
+        return Json.decodeFromString<LoginResponse>(
+            response.bodyAsText()
+        ).accessToken
+    }
+
+    private suspend fun HttpClient.createTestProduct(
+        name: String,
+        article: String,
+        price: Long,
+        token: String
+    ): ProductResponse {
+
+        val response = postJson(
+            "/manager/products",
+            CreateProductRequest(
+                name = name,
+                article = article,
+                category = "Test Category",
+                price = price
+            ),
+            token
+        )
+
+        assertEquals(
+            HttpStatusCode.Created,
+            response.status
+        )
+
+        return Json.decodeFromString<ProductResponse>(
+            response.bodyAsText()
+        )
+    }
+
+    private suspend fun HttpClient.createTestOrder(
+        request: CreateOrderRequest,
+        token: String
+    ): OrderResponse {
+
+        val response = postJson(
+            "/manager/orders",
+            request,
+            token
+        )
+
+        assertEquals(
+            HttpStatusCode.Created,
+            response.status
+        )
+
+        return Json.decodeFromString<OrderResponse>(
+            response.bodyAsText()
+        )
+    }
+
+    private suspend fun HttpClient.orderAction(
+        path: String,
+        token: String
+    ): HttpResponse {
+
+        return patch(path) {
+            bearerAuth(token)
+        }
+    }
+
+    private suspend inline fun <reified T> HttpClient.postJson(
+        path: String,
+        payload: T,
+        token: String? = null
+    ): HttpResponse {
+
+        return post(path) {
+
+            contentType(ContentType.Application.Json)
+
+            if (token != null) {
+                bearerAuth(token)
+            }
+
+            setBody(Json.encodeToString(payload))
+        }
+    }
+}

@@ -1,0 +1,58 @@
+
+# ==============================
+# Environment variables and secrets
+# ==============================
+.env
+.env.*
+!.env.example
+
+# ==============================
+# Private keys and certificates
+# ==============================
+*.pem
+*.key
+*.jks
+*.keystore
+
+# ==============================
+# Gradle and Kotlin
+# ==============================
+.gradle/
+.kotlin/
+**/build/
+**/out/
+
+# ==============================
+# Android Studio and IntelliJ IDEA
+# ==============================
+.idea/
+*.iml
+local.properties
+.navigation/
+.captures/
+captures/
+
+# ==============================
+# Android build files
+# ==============================
+*.apk
+*.aab
+*.ap_
+*.dex
+.externalNativeBuild/
+.cxx/
+
+# ==============================
+# Logs and temporary files
+# ==============================
+*.log
+*.tmp
+*.swp
+*.bak
+
+# ==============================
+# Operating system files
+# ==============================
+.DS_Store
+Thumbs.db
+desktop.ini

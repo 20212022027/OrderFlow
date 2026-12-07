@@ -1,0 +1,68 @@
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: orderflow-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: orderflow
+      POSTGRES_USER: orderflow_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+
+    ports:
+      - "127.0.0.1:5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderflow_user -d orderflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    image: orderflow-backend:local
+
+    container_name: orderflow-backend
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    environment:
+      DB_ENABLED: "true"
+      DB_URL: "jdbc:postgresql://postgres:5432/orderflow"
+      DB_USER: "orderflow_user"
+      DB_PASSWORD: "${DB_PASSWORD:?Database password is required}"
+      JWT_SECRET: "${JWT_SECRET:?JWT secret is required}"
+      BOOTSTRAP_MANAGER: "false"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+    
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --max-time
+        - "4"
+        - http://localhost:8080/ready
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+
+
+volumes:
+  postgres_data:
