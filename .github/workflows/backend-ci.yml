@@ -63,3 +63,82 @@ jobs:
           name: backend-unit-test-report
           path: backend/build/reports/tests/test/
           retention-days: 14
+
+  backend-integration-tests:
+    name: Backend Integration Tests
+    needs: backend-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_DB: orderflow_test
+          POSTGRES_USER: orderflow_user
+          POSTGRES_PASSWORD: orderflow_ci_test_password
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U orderflow_user -d orderflow_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_ENABLED: "true"
+      DB_URL: "jdbc:postgresql://localhost:5432/orderflow_test"
+      DB_USER: "orderflow_user"
+      DB_PASSWORD: "orderflow_ci_test_password"
+
+      BOOTSTRAP_MANAGER: "false"
+      DB_BASELINE_EXISTING: "false"
+
+      RUN_AUTH_INTEGRATION_TESTS: "true"
+      RUN_PRODUCT_INTEGRATION_TESTS: "true"
+      RUN_ORDER_INTEGRATION_TESTS: "true"
+      RUN_PAYMENT_INTEGRATION_TESTS: "true"
+      RUN_WALLET_INTEGRATION_TESTS: "true"
+      RUN_NOTIFICATION_INTEGRATION_TESTS: "true"
+      RUN_COURIER_ORDER_INTEGRATION_TESTS: "true"
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Grant Gradle execution permission
+        run: chmod +x gradlew
+
+      - name: Generate temporary JWT secret
+        shell: bash
+        run: |
+          JWT_SECRET=$(openssl rand -base64 32)
+          echo "::add-mask::$JWT_SECRET"
+          echo "JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"
+
+      - name: Run Integration Tests
+        run: ./gradlew test --tests "com.orderflow.*IntegrationTest" --no-daemon --rerun-tasks
+
+      - name: Upload Integration Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-integration-test-report
+          path: backend/build/reports/tests/test/
+          retention-days: 14
