@@ -21,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    env:
+      DB_ENABLED: "false"
+
     defaults:
       run:
         working-directory: backend
@@ -36,6 +39,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
       - name: Grant Gradle execution permission
         run: chmod +x gradlew
@@ -45,3 +49,17 @@ jobs:
 
       - name: Verify Gradle version
         run: ./gradlew --version
+
+      - name: Build Backend
+        run: ./gradlew clean assemble --no-daemon
+
+      - name: Run Unit Tests
+        run: ./gradlew test --no-daemon
+
+      - name: Upload Unit Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-unit-test-report
+          path: backend/build/reports/tests/test/
+          retention-days: 14
