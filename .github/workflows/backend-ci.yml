@@ -142,3 +142,69 @@ jobs:
           name: backend-integration-test-report
           path: backend/build/reports/tests/test/
           retention-days: 14
+
+
+  docker-build:
+    name: Docker Image Build
+    needs: backend-integration-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify Docker version
+        run: docker --version
+
+      - name: Build Docker Image
+        run: docker build -t orderflow-backend:ci ./backend
+
+      - name: Verify Docker Image
+        run: docker image inspect orderflow-backend:ci --format 'Image ID={{.Id}} Size={{.Size}} bytes'
+
+      - name: Start Backend Container
+        run: |
+          docker run -d \
+            --name orderflow-backend-ci \
+            -p 127.0.0.1:8080:8080 \
+            -e DB_ENABLED=false \
+            orderflow-backend:ci
+
+      - name: Test Backend Health Endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --max-time 5 \
+              http://localhost:8080/health; then
+              echo
+              echo "Backend health check passed"
+              exit 0
+            fi
+
+            echo "Waiting for Backend: attempt $attempt"
+            sleep 2
+          done
+
+          echo "Backend health check failed"
+          exit 1
+
+      - name: Test Prometheus Metrics Endpoint
+        run: |
+          curl --fail --silent --show-error \
+            --max-time 10 \
+            http://localhost:8080/metrics \
+            -o /tmp/orderflow-metrics.txt
+
+          test -s /tmp/orderflow-metrics.txt
+
+          echo "Prometheus metrics endpoint is working"
+
+      - name: Show Backend Container Logs
+        if: always()
+        run: docker logs orderflow-backend-ci || true
+
+      - name: Remove Backend Container
+        if: always()
+        run: docker rm -f orderflow-backend-ci || true
