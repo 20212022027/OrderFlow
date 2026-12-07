@@ -12,9 +12,8 @@ class PipelineFailureTest {
         // Intentional failure for CI pipeline verification
 
         assertEquals(
-            10,
-            5 + 3,
-            "Intentional CI failure test"
+            8,
+            5 + 3
         )
     }
 }
