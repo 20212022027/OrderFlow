@@ -112,6 +112,50 @@ services:
     depends_on:
       prometheus:
         condition: service_started
+  
+  loki:
+    image: grafana/loki:3.7.11
+
+    container_name: orderflow-loki
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:3100:3100"
+
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+
+    command:
+      - "-config.file=/etc/loki/loki-config.yml"
+
+  
+  alloy:
+    image: grafana/alloy:v1.22.0
+
+    container_name: orderflow-alloy
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:12345:12345"
+
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+
+    depends_on:
+      loki:
+        condition: service_started
 
 
 
@@ -119,3 +163,5 @@ volumes:
   postgres_data:
   prometheus_data:
   grafana_data:
+  loki_data:
+  alloy_data:
