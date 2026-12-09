@@ -1,0 +1,61 @@
+
+package com.example.orderflow.ui.navigation
+
+import com.example.orderflow.domain.model.UserRole
+
+object RoleNavigation {
+
+    fun bottomDestinations(
+        role: UserRole
+    ): List<AppDestination> {
+
+        return when (role) {
+
+            UserRole.MANAGER -> listOf(
+                AppDestination.DASHBOARD,
+                AppDestination.MANAGER_ORDERS,
+                AppDestination.PRODUCTS,
+                AppDestination.MORE
+            )
+
+            UserRole.COURIER -> listOf(
+                AppDestination.DASHBOARD,
+                AppDestination.AVAILABLE_ORDERS,
+                AppDestination.COURIER_ORDERS,
+                AppDestination.WALLET,
+                AppDestination.MORE
+            )
+        }
+    }
+
+    fun moreDestinations(
+        role: UserRole
+    ): List<AppDestination> {
+
+        return when (role) {
+
+            UserRole.MANAGER -> listOf(
+                AppDestination.COURIERS,
+                AppDestination.MANAGER_WITHDRAWALS,
+                AppDestination.NOTIFICATIONS,
+                AppDestination.PROFILE
+            )
+
+            UserRole.COURIER -> listOf(
+                AppDestination.COURIER_WITHDRAWALS,
+                AppDestination.NOTIFICATIONS,
+                AppDestination.PROFILE
+            )
+        }
+    }
+
+    fun allDestinations(
+        role: UserRole
+    ): List<AppDestination> {
+
+        return (
+                bottomDestinations(role) +
+                        moreDestinations(role)
+                ).distinct()
+    }
+}

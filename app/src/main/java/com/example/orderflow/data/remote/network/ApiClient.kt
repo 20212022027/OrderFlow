@@ -1,0 +1,67 @@
+
+package com.example.orderflow.data.remote.network
+
+import com.example.orderflow.data.remote.api.AuthApi
+import com.example.orderflow.data.remote.api.SystemApi
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import java.util.concurrent.TimeUnit
+
+object ApiClient {
+
+    private val httpClient: OkHttpClient by lazy {
+
+        OkHttpClient.Builder()
+
+            .connectTimeout(
+                NetworkConfig.CONNECT_TIMEOUT_SECONDS,
+                TimeUnit.SECONDS
+            )
+
+            .readTimeout(
+                NetworkConfig.READ_TIMEOUT_SECONDS,
+                TimeUnit.SECONDS
+            )
+
+            .writeTimeout(
+                NetworkConfig.WRITE_TIMEOUT_SECONDS,
+                TimeUnit.SECONDS
+            )
+
+            .followRedirects(false)
+
+            .followSslRedirects(false)
+
+            .build()
+    }
+
+    private val retrofit: Retrofit by lazy {
+
+        val baseUrl = NetworkConfig.BASE_URL
+
+        require(baseUrl.isNotBlank()) {
+            "Backend URL is not configured"
+        }
+
+        Retrofit.Builder()
+
+            .baseUrl(baseUrl)
+
+            .client(httpClient)
+
+            .addConverterFactory(
+                GsonConverterFactory.create()
+            )
+
+            .build()
+    }
+
+    val authApi: AuthApi by lazy {
+        retrofit.create(AuthApi::class.java)
+    }
+
+    val systemApi: SystemApi by lazy {
+        retrofit.create(SystemApi::class.java)
+    }
+}

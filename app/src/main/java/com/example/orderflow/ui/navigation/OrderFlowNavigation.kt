@@ -1,0 +1,341 @@
+
+package com.example.orderflow.ui.navigation
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.orderflow.domain.model.AuthSession
+import com.example.orderflow.ui.components.*
+import com.example.orderflow.ui.theme.OrderFlowSpacing
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrderFlowNavigation(
+    session: AuthSession,
+    onLogout: () -> Unit,
+    isLoading: Boolean = false,
+    errorMessage: String? = null
+) {
+
+    val navController = rememberNavController()
+
+    val bottomDestinations =
+        RoleNavigation.bottomDestinations(session.role)
+
+    val moreDestinations =
+        RoleNavigation.moreDestinations(session.role)
+
+    val allDestinations =
+        RoleNavigation.allDestinations(session.role)
+
+    val backStackEntry by
+    navController.currentBackStackEntryAsState()
+
+    val currentRoute =
+        backStackEntry?.destination?.route
+
+    val currentDestination =
+        allDestinations.firstOrNull {
+            it.route == currentRoute
+        } ?: AppDestination.DASHBOARD
+
+    val isMorePage =
+        currentDestination in moreDestinations
+
+    Scaffold(
+
+        containerColor =
+            MaterialTheme.colorScheme.background,
+
+        topBar = {
+
+            TopAppBar(
+
+                title = {
+
+                    Text(
+                        text = currentDestination.title
+                    )
+                },
+
+                navigationIcon = {
+
+                    if (isMorePage) {
+
+                        TextButton(
+                            onClick = {
+                                navController.popBackStack()
+                            },
+                            enabled = !isLoading
+                        ) {
+
+                            Text("Back")
+                        }
+                    }
+                },
+
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor =
+                        MaterialTheme.colorScheme.surface
+                )
+            )
+        },
+
+        bottomBar = {
+
+            NavigationBar(
+                containerColor =
+                    MaterialTheme.colorScheme.surface
+            ) {
+
+                bottomDestinations.forEach { destination ->
+
+                    val selected =
+                        destination.route == currentRoute ||
+                                (
+                                        destination ==
+                                                AppDestination.MORE &&
+                                                isMorePage
+                                        )
+
+                    NavigationBarItem(
+
+                        selected = selected,
+
+                        enabled = !isLoading,
+
+                        onClick = {
+
+                            if (
+                                destination ==
+                                AppDestination.MORE &&
+                                isMorePage
+                            ) {
+
+                                navController.popBackStack(
+                                    AppDestination.MORE.route,
+                                    false
+                                )
+
+                            } else if (!selected) {
+
+                                navController.navigate(
+                                    destination.route
+                                ) {
+
+                                    popUpTo(
+                                        navController.graph
+                                            .findStartDestination().id
+                                    )
+
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+
+                        icon = {
+
+                            Icon(
+                                imageVector = destination.icon,
+                                contentDescription = null
+                            )
+                        },
+
+                        label = {
+
+                            Text(
+                                text = destination.label,
+                                style =
+                                    MaterialTheme.typography.labelMedium
+                            )
+                        },
+
+                        alwaysShowLabel = true
+                    )
+                }
+            }
+        }
+
+    ) { innerPadding ->
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+
+            if (isLoading) {
+
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            errorMessage?.let { message ->
+
+                OrderFlowMessage(
+                    message = message,
+                    type = OrderFlowMessageType.ERROR,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(OrderFlowSpacing.Medium)
+                )
+            }
+
+            NavHost(
+                navController = navController,
+                startDestination =
+                    AppDestination.DASHBOARD.route,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+
+                allDestinations.forEach { destination ->
+
+                    composable(destination.route) {
+
+                        when (destination) {
+
+                            AppDestination.MORE -> {
+
+                                MoreScreen(
+                                    session = session,
+                                    destinations =
+                                        moreDestinations,
+                                    isLoading = isLoading,
+                                    onNavigate = { page ->
+
+                                        navController.navigate(
+                                            page.route
+                                        ) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onLogout = onLogout
+                                )
+                            }
+
+                            else -> {
+
+                                NavigationPlaceholder(
+                                    destination = destination,
+                                    session = session
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreScreen(
+    session: AuthSession,
+    destinations: List<AppDestination>,
+    isLoading: Boolean,
+    onNavigate: (AppDestination) -> Unit,
+    onLogout: () -> Unit
+) {
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(OrderFlowSpacing.ScreenPadding),
+
+        verticalArrangement = Arrangement.spacedBy(
+            OrderFlowSpacing.Large
+        )
+    ) {
+
+        OrderFlowCard {
+
+            Text(
+                text = "Account",
+                style = MaterialTheme.typography.titleLarge
+            )
+
+            Text(
+                text = "Role: ${session.role.name}",
+                color =
+                    MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        destinations.forEach { destination ->
+
+            OrderFlowSecondaryButton(
+                text = destination.title,
+                onClick = {
+                    onNavigate(destination)
+                },
+                enabled = !isLoading
+            )
+        }
+
+        HorizontalDivider()
+
+        OrderFlowPrimaryButton(
+            text = "Logout",
+            onClick = onLogout,
+            isLoading = isLoading
+        )
+    }
+}
+
+@Composable
+private fun NavigationPlaceholder(
+    destination: AppDestination,
+    session: AuthSession
+) {
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(OrderFlowSpacing.ScreenPadding),
+
+        verticalArrangement = Arrangement.spacedBy(
+            OrderFlowSpacing.Large
+        )
+    ) {
+
+        OrderFlowCard {
+
+            Icon(
+                imageVector = destination.icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+
+            Text(
+                text = destination.title,
+                style =
+                    MaterialTheme.typography.headlineMedium
+            )
+
+            Text(
+                text = "Role: ${session.role.name}",
+                color =
+                    MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        OrderFlowEmptyState(
+            title = "Coming soon",
+            description =
+                "This screen will be implemented in the next stages."
+        )
+    }
+}
