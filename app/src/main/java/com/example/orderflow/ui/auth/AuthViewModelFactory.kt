@@ -4,9 +4,11 @@ package com.example.orderflow.ui.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.example.orderflow.domain.repository.AuthRepository
+import kotlinx.coroutines.flow.StateFlow
 
 class AuthViewModelFactory(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val sessionInvalidated: StateFlow<Boolean>
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -19,7 +21,8 @@ class AuthViewModelFactory(
         ) {
 
             return AuthViewModel(
-                authRepository = authRepository
+                authRepository = authRepository,
+                sessionInvalidated = sessionInvalidated
             ) as T
         }
 

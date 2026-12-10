@@ -12,9 +12,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
 
 class AuthViewModel(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val sessionInvalidated: StateFlow<Boolean> =
+        MutableStateFlow(false)
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -24,9 +27,49 @@ class AuthViewModel(
     val uiState: StateFlow<AuthUiState> =
         _uiState.asStateFlow()
 
+
     init {
+
+        observeSessionInvalidation()
+
         restoreSession()
     }
+
+    private fun observeSessionInvalidation() {
+
+        viewModelScope.launch {
+
+            combine(
+                sessionInvalidated,
+                _uiState
+            ) { _, _ -> Unit }
+
+                .collect {
+
+                    val current = _uiState.value
+
+                    val isAuthenticated =
+                        current.screen is AuthScreen.Manager ||
+                                current.screen is AuthScreen.Courier
+
+                    if (
+                        sessionInvalidated.value &&
+                        isAuthenticated &&
+                        !current.isLoading
+                    ) {
+
+                        _uiState.value = AuthUiState(
+                            screen = AuthScreen.Login,
+
+                            errorMessage =
+                                "Your session has expired. " +
+                                        "Please sign in again."
+                        )
+                    }
+                }
+        }
+    }
+
 
     fun restoreSession() {
 

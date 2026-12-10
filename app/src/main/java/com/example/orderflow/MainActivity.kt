@@ -105,7 +105,11 @@ class   MainActivity : ComponentActivity() {
                         val factory = remember {
 
                             AuthViewModelFactory(
-                                app.container.authRepository
+                                authRepository =
+                                    app.container.authRepository,
+
+                                sessionInvalidated =
+                                    app.container.sessionInvalidated
                             )
                         }
 

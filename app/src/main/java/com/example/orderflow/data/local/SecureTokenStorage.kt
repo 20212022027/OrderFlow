@@ -6,6 +6,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.security.KeyStore
@@ -22,11 +25,19 @@ class SecureTokenStorage(context: Context) {
             Context.MODE_PRIVATE
         )
 
+    private val _sessionInvalidated =
+        MutableStateFlow(false)
+
+    val sessionInvalidated: StateFlow<Boolean> =
+        _sessionInvalidated.asStateFlow()
+
+
     private fun getKeyStore(): KeyStore {
-        return KeyStore.getInstance(ANDROID_KEYSTORE).apply {
-            load(null)
-        }
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
+        keyStore.load(null)
+        return keyStore
     }
+
 
     private fun getOrCreateKey(): SecretKey {
 
@@ -36,11 +47,6 @@ class SecureTokenStorage(context: Context) {
         if (existingKey != null) {
             return existingKey
         }
-
-        val keyGenerator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_AES,
-            ANDROID_KEYSTORE
-        )
 
         val keySpec = KeyGenParameterSpec.Builder(
             KEY_ALIAS,
@@ -55,13 +61,19 @@ class SecureTokenStorage(context: Context) {
             .setRandomizedEncryptionRequired(true)
             .build()
 
-        keyGenerator.init(keySpec)
-
-        return keyGenerator.generateKey()
+        return KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            ANDROID_KEYSTORE
+        ).apply {
+            init(keySpec)
+        }.generateKey()
     }
 
+
     suspend fun saveSession(session: StoredSession) {
+
         withContext(Dispatchers.IO) {
+
             synchronized(storageLock) {
 
                 require(session.accessToken.isNotBlank()) {
@@ -72,10 +84,9 @@ class SecureTokenStorage(context: Context) {
                     "Cannot save an expired session"
                 }
 
-                val json = JSONObject().apply {
-                    put("accessToken", session.accessToken)
-                    put("expiresAt", session.expiresAt)
-                }
+                val payload = JSONObject()
+                    .put("accessToken", session.accessToken)
+                    .put("expiresAt", session.expiresAt)
 
                 val cipher = Cipher.getInstance(
                     TRANSFORMATION
@@ -87,137 +98,201 @@ class SecureTokenStorage(context: Context) {
                 )
 
                 val encrypted = cipher.doFinal(
-                    json.toString().toByteArray(Charsets.UTF_8)
+                    payload.toString()
+                        .toByteArray(Charsets.UTF_8)
                 )
 
-                val iv = Base64.encodeToString(
-                    cipher.iv,
-                    Base64.NO_WRAP
-                )
+                val saved = preferences.edit()
+                    .putString(
+                        KEY_SESSION,
+                        Base64.encodeToString(
+                            encrypted,
+                            Base64.NO_WRAP
+                        )
+                    )
+                    .putString(
+                        KEY_IV,
+                        Base64.encodeToString(
+                            cipher.iv,
+                            Base64.NO_WRAP
+                        )
+                    )
+                    .commit()
 
-                val encryptedSession = Base64.encodeToString(
-                    encrypted,
-                    Base64.NO_WRAP
-                )
-
-                check(
-                    preferences.edit()
-                        .putString(KEY_SESSION, encryptedSession)
-                        .putString(KEY_IV, iv)
-                        .commit()
-                ) {
+                check(saved) {
                     "Failed to save session"
                 }
+
+                _sessionInvalidated.value = false
             }
         }
     }
 
+
     suspend fun getSession(): StoredSession? {
+
         return withContext(Dispatchers.IO) {
+
             synchronized(storageLock) {
 
-                try {
+                val session = readSessionLocked()
 
-                    val encryptedSession =
-                        preferences.getString(KEY_SESSION, null)
+                if (session == null) {
+                    _sessionInvalidated.value = true
+                }
 
-                    val savedIv =
-                        preferences.getString(KEY_IV, null)
+                session
+            }
+        }
+    }
 
-                    if (encryptedSession == null ||
-                        savedIv == null
-                    ) {
-                        clearInternal()
-                        return@synchronized null
-                    }
 
-                    val secretKey = getKeyStore()
-                        .getKey(KEY_ALIAS, null) as? SecretKey
+    private fun readSessionLocked(): StoredSession? {
 
-                    if (secretKey == null) {
-                        clearInternal()
-                        return@synchronized null
-                    }
+        val session = try {
 
-                    val encryptedBytes = Base64.decode(
+            val encryptedSession =
+                preferences.getString(KEY_SESSION, null)
+
+            val savedIv =
+                preferences.getString(KEY_IV, null)
+
+            val secretKey = getKeyStore()
+                .getKey(KEY_ALIAS, null) as? SecretKey
+
+            if (
+                encryptedSession == null ||
+                savedIv == null ||
+                secretKey == null
+            ) {
+
+                null
+
+            } else {
+
+                val cipher = Cipher.getInstance(
+                    TRANSFORMATION
+                )
+
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    secretKey,
+                    GCMParameterSpec(
+                        128,
+                        Base64.decode(
+                            savedIv,
+                            Base64.NO_WRAP
+                        )
+                    )
+                )
+
+                val decrypted = cipher.doFinal(
+                    Base64.decode(
                         encryptedSession,
                         Base64.NO_WRAP
                     )
+                )
 
-                    val iv = Base64.decode(
-                        savedIv,
-                        Base64.NO_WRAP
-                    )
+                val json = JSONObject(
+                    String(decrypted, Charsets.UTF_8)
+                )
 
-                    val cipher = Cipher.getInstance(
-                        TRANSFORMATION
-                    )
+                StoredSession(
+                    accessToken =
+                        json.getString("accessToken"),
+                    expiresAt =
+                        json.getLong("expiresAt")
+                )
+            }
 
-                    cipher.init(
-                        Cipher.DECRYPT_MODE,
-                        secretKey,
-                        GCMParameterSpec(128, iv)
-                    )
+        } catch (e: Exception) {
 
-                    val decryptedBytes = cipher.doFinal(
-                        encryptedBytes
-                    )
+            null
+        }
 
-                    val json = JSONObject(
-                        String(decryptedBytes, Charsets.UTF_8)
-                    )
+        if (
+            session == null ||
+            session.accessToken.isBlank() ||
+            session.isExpired()
+        ) {
 
-                    val session = StoredSession(
-                        accessToken = json.getString("accessToken"),
-                        expiresAt = json.getLong("expiresAt")
-                    )
+            clearInternal()
+            return null
+        }
 
-                    if (session.accessToken.isBlank() ||
-                        session.isExpired()
-                    ) {
-                        clearInternal()
-                        null
-                    } else {
-                        session
-                    }
+        return session
+    }
 
-                } catch (e: Exception) {
+
+    suspend fun clearSessionIfCurrent(
+        rejectedSession: StoredSession
+    ) {
+
+        withContext(Dispatchers.IO) {
+
+            synchronized(storageLock) {
+
+                val currentSession = readSessionLocked()
+
+                if (currentSession == null) {
+
+                    _sessionInvalidated.value = true
+
+                } else if (
+                    currentSession.accessToken ==
+                    rejectedSession.accessToken &&
+                    currentSession.expiresAt ==
+                    rejectedSession.expiresAt
+                ) {
 
                     clearInternal()
 
-                    null
+                    _sessionInvalidated.value = true
                 }
             }
         }
     }
 
+
     suspend fun clearSession() {
+
         withContext(Dispatchers.IO) {
+
             synchronized(storageLock) {
+
                 clearInternal()
             }
         }
     }
 
+
     private fun clearInternal() {
+
         check(preferences.edit().clear().commit()) {
             "Failed to clear session"
         }
     }
 
+
     private companion object {
 
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        const val ANDROID_KEYSTORE =
+            "AndroidKeyStore"
 
-        const val KEY_ALIAS = "orderflow_session_key"
+        const val KEY_ALIAS =
+            "orderflow_session_key"
 
-        const val PREFS_NAME = "orderflow_secure_session"
+        const val PREFS_NAME =
+            "orderflow_secure_session"
 
-        const val KEY_SESSION = "encrypted_session"
+        const val KEY_SESSION =
+            "encrypted_session"
 
-        const val KEY_IV = "session_iv"
+        const val KEY_IV =
+            "session_iv"
 
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val TRANSFORMATION =
+            "AES/GCM/NoPadding"
 
         val storageLock = Any()
     }

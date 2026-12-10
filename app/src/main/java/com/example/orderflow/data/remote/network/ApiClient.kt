@@ -1,6 +1,11 @@
 
 package com.example.orderflow.data.remote.network
 
+import com.example.orderflow.data.remote.api.ManagerFinanceApi
+import com.example.orderflow.data.remote.api.ManagerOrderApi
+import com.example.orderflow.data.remote.api.CourierApi
+import com.example.orderflow.data.remote.api.ProductApi
+import com.example.orderflow.data.remote.api.ManagerPaymentApi
 import com.example.orderflow.data.remote.api.AuthApi
 import com.example.orderflow.data.remote.api.SystemApi
 import okhttp3.OkHttpClient
@@ -63,5 +68,29 @@ object ApiClient {
 
     val systemApi: SystemApi by lazy {
         retrofit.create(SystemApi::class.java)
+    }
+
+    val productApi: ProductApi by lazy {
+        retrofit.create(ProductApi::class.java)
+    }
+
+    val courierApi: CourierApi by lazy {
+
+        retrofit.create(CourierApi::class.java)
+    }
+
+    val managerOrderApi: ManagerOrderApi by lazy {
+
+        retrofit.create(ManagerOrderApi::class.java)
+    }
+
+    val managerPaymentApi: ManagerPaymentApi by lazy {
+
+        retrofit.create(ManagerPaymentApi::class.java)
+    }
+
+    val managerFinanceApi: ManagerFinanceApi by lazy {
+
+        retrofit.create(ManagerFinanceApi::class.java)
     }
 }
