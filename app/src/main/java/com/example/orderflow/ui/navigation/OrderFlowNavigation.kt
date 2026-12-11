@@ -15,6 +15,8 @@ import androidx.navigation.compose.rememberNavController
 import com.example.orderflow.domain.model.AuthSession
 import com.example.orderflow.ui.components.*
 import com.example.orderflow.ui.theme.OrderFlowSpacing
+import com.example.orderflow.domain.model.UserRole
+import com.example.orderflow.ui.manager.dashboard.ManagerDashboardScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,6 +206,60 @@ fun OrderFlowNavigation(
                     composable(destination.route) {
 
                         when (destination) {
+
+                            AppDestination.DASHBOARD -> {
+
+                                if (session.role == UserRole.MANAGER) {
+
+                                    ManagerDashboardScreen(
+                                        onNavigate = { page ->
+
+                                            if (page in moreDestinations) {
+
+                                                navController.navigate(
+                                                    AppDestination.MORE.route
+                                                ) {
+
+                                                    popUpTo(
+                                                        navController.graph
+                                                            .findStartDestination().id
+                                                    )
+
+                                                    launchSingleTop = true
+                                                }
+
+                                                navController.navigate(
+                                                    page.route
+                                                ) {
+
+                                                    launchSingleTop = true
+                                                }
+
+                                            } else if (page in bottomDestinations) {
+
+                                                navController.navigate(
+                                                    page.route
+                                                ) {
+
+                                                    popUpTo(
+                                                        navController.graph
+                                                            .findStartDestination().id
+                                                    )
+
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        }
+                                    )
+
+                                } else {
+
+                                    NavigationPlaceholder(
+                                        destination = destination,
+                                        session = session
+                                    )
+                                }
+                            }
 
                             AppDestination.MORE -> {
 
