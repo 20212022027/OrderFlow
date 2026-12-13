@@ -17,6 +17,7 @@ import com.example.orderflow.ui.components.*
 import com.example.orderflow.ui.theme.OrderFlowSpacing
 import com.example.orderflow.domain.model.UserRole
 import com.example.orderflow.ui.manager.dashboard.ManagerDashboardScreen
+import com.example.orderflow.ui.manager.products.ProductListScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -251,6 +252,21 @@ fun OrderFlowNavigation(
                                             }
                                         }
                                     )
+
+                                } else {
+
+                                    NavigationPlaceholder(
+                                        destination = destination,
+                                        session = session
+                                    )
+                                }
+                            }
+
+                            AppDestination.PRODUCTS -> {
+
+                                if (session.role == UserRole.MANAGER) {
+
+                                    ProductListScreen()
 
                                 } else {
 
