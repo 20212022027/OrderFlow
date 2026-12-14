@@ -99,6 +99,15 @@ class OrderStatusRepository(
                     return@withContext false
                 }
 
+                // Lock before reading financial state; payments and decisions use the same order lock.
+                val eligible = connection.prepareStatement("SELECT id FROM orders WHERE id = ? AND courier_id = ? AND status = 'ON_THE_WAY' FOR UPDATE").use { s ->
+                    s.setObject(1, orderId); s.setObject(2, courierId); s.executeQuery().use { it.next() }
+                }
+                if (!eligible) { connection.rollback(); return@withContext false }
+                val financial = com.orderflow.payments.readLockedPaymentSummary(connection, orderId)
+                if (financial.remainingAmount > 0 && financial.paymentIssueStatus in setOf("OPEN", "REQUIRE_FULL", "REJECTED")) {
+                    connection.rollback(); return@withContext false
+                }
                 // 1. Complete the order
 
                 val orderSql = """
@@ -255,6 +264,7 @@ class OrderStatusRepository(
             WHERE id = ?
               AND status = 'AVAILABLE'
               AND courier_id IS NULL
+              AND delivery_method = 'COURIER_DELIVERY'
         """.trimIndent()
 
             NotificationType.ORDER_RELEASED -> """

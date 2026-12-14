@@ -131,16 +131,15 @@ private fun WithdrawalDetailsContent(vm: ManagerFinanceViewModel, item: ManagerW
         Text("Manager confirmed: ${dateLabel(w.managerConfirmedAt)}")
         Text("Courier confirmed: ${dateLabel(w.courierConfirmedAt)}")
         Text("Completed: ${dateLabel(w.completedAt)}")
-        if (w.method == WithdrawalMethod.BANK_TRANSFER) {
+        if (w.method == WithdrawalMethod.BANK_TRANSFER && !w.transferDetails.isNullOrBlank()) {
             OrderFlowSecondaryButton(if (showTransferDetails) "Hide transfer details" else "Show transfer details", { showTransferDetails = !showTransferDetails })
             if (showTransferDetails) Text(w.transferDetails ?: "Not provided")
         }
     }
     val actions = ManagerOperationRules.withdrawalActions(w, vm.managerId)
-    OrderFlowCard {
+    if (w.status == WithdrawalStatus.AWAITING_CONFIRMATION) Text("Waiting for the courier to confirm receipt.")
+    if (actions.isNotEmpty()) OrderFlowCard {
         Text("Actions", style = MaterialTheme.typography.titleLarge)
-        if (actions.isEmpty()) Text("No manager actions available for this status.")
-        if (w.status == WithdrawalStatus.AWAITING_CONFIRMATION) Text("Waiting for the courier to confirm receipt.")
         actions.forEach { option -> OrderFlowSecondaryButton(option.label, { action = option }, enabled = !vm.busy) }
         Text("Payments are handled outside the app. Confirm only after money has actually been sent or handed over.")
     }
@@ -168,6 +167,7 @@ private fun WithdrawalActionDialog(w: WithdrawalRequest, action: WithdrawalActio
                 if (requiresMeeting) {
                     OrderFlowTextField(date, { date = it }, "Future date (ISO with offset)")
                     Text("Example: ${futureExample()}")
+                    FutureDatePicker(date) { date = it }
                     OrderFlowSecondaryButton("Set tomorrow", { date = futureExample() })
                     OrderFlowTextField(location, { location = it }, "Meeting location (optional)")
                     OrderFlowTextField(note, { note = it }, "Manager note (optional)", singleLine = false)

@@ -103,6 +103,7 @@ class OrderQueryRepository(
                                 ),
                                 courierFirstName = result.getString("courier_first_name"),
                                 courierLastName = result.getString("courier_last_name"),
+                                deliveryMethod = result.getString("delivery_method"),
                                 courierId = result.getObject(
                                     "courier_id",
                                     UUID::class.java

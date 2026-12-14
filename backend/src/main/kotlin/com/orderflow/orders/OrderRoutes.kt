@@ -36,7 +36,8 @@ data class CreateOrderRequest(
     val items: List<CreateOrderItemRequest>,
     val courierReward: Long,
     val notes: String = "",
-    val scheduledDeliveryAt: String? = null
+    val scheduledDeliveryAt: String? = null,
+    val deliveryMethod: String = "COURIER_DELIVERY"
 )
 
 @Serializable
@@ -66,7 +67,8 @@ data class OrderResponse(
     val createdAt: String,
     val scheduledDeliveryAt: String?,
     val courierFirstName: String? = null,
-    val courierLastName: String? = null
+    val courierLastName: String? = null,
+    val deliveryMethod: String = "COURIER_DELIVERY"
 )
 
 fun OrderRecord.toResponse(): OrderResponse {
@@ -96,7 +98,8 @@ fun OrderRecord.toResponse(): OrderResponse {
         scheduledDeliveryAt =
             scheduledDeliveryAt?.toString(),
         courierFirstName = courierFirstName,
-        courierLastName = courierLastName
+        courierLastName = courierLastName,
+        deliveryMethod = deliveryMethod
     )
 }
 
@@ -167,6 +170,8 @@ fun Application.configureOrderRoutes() {
                     request.items.isEmpty() ||
                     request.items.size > 100 ||
                     request.courierReward < 0 ||
+                    request.deliveryMethod !in setOf("COURIER_DELIVERY", "SELF_PICKUP") ||
+                    (request.deliveryMethod == "SELF_PICKUP" && request.courierReward != 0L) ||
                     request.items.any {
                         it.quantity !in 1..10000
                     }
@@ -223,6 +228,11 @@ fun Application.configureOrderRoutes() {
                     return@post
                 }
 
+                if (scheduledAt != null && !scheduledAt.isAfter(OffsetDateTime.now())) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("Delivery date must be in the future"))
+                    return@post
+                }
+
                 val order = try {
 
                     repository.createOrder(
@@ -233,7 +243,8 @@ fun Application.configureOrderRoutes() {
                         courierReward = request.courierReward,
                         managerId = manager.id,
                         notes = notes,
-                        scheduledDeliveryAt = scheduledAt
+                        scheduledDeliveryAt = scheduledAt,
+                        deliveryMethod = request.deliveryMethod
                     )
 
                 } catch (e: OrderProductUnavailableException) {
@@ -244,6 +255,9 @@ fun Application.configureOrderRoutes() {
                     )
                     return@post
 
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid order data or courier reward"))
+                    return@post
                 } catch (e: ArithmeticException) {
 
                     call.respond(

@@ -386,30 +386,7 @@ private fun ProductFilterRow(
     selectedFilter: ProductFilter,
     onFilterSelected: (ProductFilter) -> Unit
 ) {
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-
-        horizontalArrangement = Arrangement.spacedBy(
-            OrderFlowSpacing.Small
-        )
-    ) {
-
-        ProductFilter.entries.forEach { filter ->
-
-            FilterChip(
-                selected = selectedFilter == filter,
-
-                onClick = {
-                    onFilterSelected(filter)
-                },
-
-                label = {
-                    Text(filter.label)
-                }
-            )
-        }
-    }
+    com.example.orderflow.ui.manager.operations.FilterRow(ProductFilter.entries, selectedFilter, true, { it.label }, onFilterSelected)
 }
 
 

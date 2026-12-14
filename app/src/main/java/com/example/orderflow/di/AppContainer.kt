@@ -1,4 +1,3 @@
-
 package com.example.orderflow.di
 
 import android.content.Context
@@ -6,6 +5,7 @@ import com.example.orderflow.data.local.SecureTokenStorage
 import com.example.orderflow.data.remote.network.ApiClient
 import com.example.orderflow.data.remote.network.AuthorizedApiExecutor
 import com.example.orderflow.data.repository.AuthRepositoryImpl
+import com.example.orderflow.data.repository.NotificationsRepository
 import com.example.orderflow.data.repository.ProductRepositoryImpl
 import com.example.orderflow.domain.repository.AuthRepository
 import com.example.orderflow.domain.repository.ProductRepository
@@ -18,6 +18,8 @@ import com.example.orderflow.domain.repository.ManagerPaymentRepository
 import com.example.orderflow.data.repository.ManagerFinanceRepositoryImpl
 import com.example.orderflow.domain.repository.ManagerFinanceRepository
 import kotlinx.coroutines.flow.StateFlow
+import com.example.orderflow.data.repository.CourierOperationsRepositoryImpl
+import com.example.orderflow.domain.repository.CourierOperationsRepository
 
 class AppContainer(context: Context) {
 
@@ -83,6 +85,12 @@ class AppContainer(context: Context) {
             apiExecutor = apiExecutor
         )
     }
+
+    val courierOperationsRepository: CourierOperationsRepository by lazy {
+        CourierOperationsRepositoryImpl(ApiClient.courierOperationsApi, apiExecutor)
+    }
+
+    val notificationsRepository by lazy { NotificationsRepository(ApiClient.notificationsApi, apiExecutor) }
 
     val sessionInvalidated: StateFlow<Boolean>
         get() = tokenStorage.sessionInvalidated

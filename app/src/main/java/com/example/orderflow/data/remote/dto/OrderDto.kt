@@ -77,7 +77,10 @@ data class OrderDto(
     val courierFirstName: String? = null,
 
     @SerializedName("courierLastName")
-    val courierLastName: String? = null
+    val courierLastName: String? = null,
+
+    @SerializedName("deliveryMethod")
+    val deliveryMethod: String? = null
 )
 
 @Keep
@@ -152,6 +155,7 @@ fun OrderDto.toDomain(): OrderDetails {
                 .toEpochMilli()
         },
         courierFirstName = courierFirstName,
-        courierLastName = courierLastName
+        courierLastName = courierLastName,
+        deliveryMethod = (deliveryMethod ?: "COURIER_DELIVERY").also { require(it in setOf("COURIER_DELIVERY", "SELF_PICKUP")) }
     )
 }

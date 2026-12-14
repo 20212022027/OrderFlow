@@ -9,11 +9,15 @@ data class ManagerDashboardFinancialData(
     val cashPaid: Long,
     val cardPaid: Long,
     val courierRewards: Long,
-    val earnedCourierRewards: Long
+    val earnedCourierRewards: Long,
+    val overpaidAmount: Long = 0,
+    val approvedShortfall: Long = 0
 ) {
 
     val expectedManagerShare: Long
-        get() = totalOrderValue - courierRewards
+        get() = totalOrderValue - approvedShortfall - courierRewards
+
+    val actualSalesReceived: Long get() = paidAmount - overpaidAmount
 
     val paymentProgress: Float
         get() {
@@ -23,7 +27,7 @@ data class ManagerDashboardFinancialData(
             }
 
             return (
-                    paidAmount.toDouble() /
+                    (actualSalesReceived + approvedShortfall).toDouble() /
                             totalOrderValue.toDouble()
                     ).toFloat().coerceIn(0f, 1f)
         }

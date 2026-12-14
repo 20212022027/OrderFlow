@@ -7,6 +7,9 @@ import retrofit2.http.*
 
 interface ManagerPaymentApi {
 
+    @POST("manager/orders/{id}/payment-issue")
+    suspend fun paymentIssue(@Header("Authorization") auth: String, @Path("id") id: String, @Body request: PaymentIssueRequestDto): Response<PaymentIssueResponseDto>
+
     @POST("manager/orders/{id}/payments")
     suspend fun registerPayment(
         @Header("Authorization") authorization: String,

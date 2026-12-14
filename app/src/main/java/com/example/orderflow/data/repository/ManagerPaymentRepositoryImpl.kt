@@ -3,6 +3,7 @@ package com.example.orderflow.data.repository
 
 import com.example.orderflow.data.remote.api.ManagerPaymentApi
 import com.example.orderflow.data.remote.dto.CreatePaymentRequestDto
+import com.example.orderflow.data.remote.dto.PaymentIssueRequestDto
 import com.example.orderflow.data.remote.dto.toDomain
 import com.example.orderflow.data.remote.network.AuthorizedApiExecutor
 import com.example.orderflow.domain.model.*
@@ -16,7 +17,8 @@ class ManagerPaymentRepositoryImpl(
     override suspend fun registerPayment(
         orderId: String,
         amount: Long,
-        method: PaymentMethod
+        method: PaymentMethod,
+        allowOverpayment: Boolean
     ): ApiResult<RegisteredPayment> {
 
         return apiExecutor.execute(
@@ -27,7 +29,8 @@ class ManagerPaymentRepositoryImpl(
                     orderId = orderId,
                     request = CreatePaymentRequestDto(
                         amount = amount,
-                        method = method.name
+                        method = method.name,
+                        allowOverpayment = allowOverpayment
                     )
                 )
             },
@@ -44,6 +47,9 @@ class ManagerPaymentRepositoryImpl(
             }
         )
     }
+
+    override suspend fun paymentIssue(orderId: String, action: String, reason: String): ApiResult<String> =
+        apiExecutor.execute({ paymentApi.paymentIssue(it, orderId, PaymentIssueRequestDto(action, reason)) }) { requireNotNull(it.message) }
 
     override suspend fun getPayments(
         orderId: String

@@ -13,5 +13,6 @@ data class OrderInput(
     val items: List<OrderItemInput>,
     val courierReward: Long,
     val notes: String = "",
-    val scheduledDeliveryAt: Long? = null
+    val scheduledDeliveryAt: Long? = null,
+    val deliveryMethod: String = "COURIER_DELIVERY"
 )

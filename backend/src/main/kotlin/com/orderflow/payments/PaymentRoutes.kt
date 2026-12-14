@@ -26,7 +26,8 @@ import java.util.UUID
 @Serializable
 data class CreatePaymentRequest(
     val amount: Long,
-    val method: String
+    val method: String,
+    val allowOverpayment: Boolean = false
 )
 
 @Serializable
@@ -46,7 +47,12 @@ data class PaymentSummaryResponse(
     val remainingAmount: Long,
     val cashPaid: Long,
     val cardPaid: Long,
-    val paymentStatus: String
+    val paymentStatus: String,
+    val overpaidAmount: Long = 0,
+    val approvedShortfall: Long = 0,
+    val paymentIssueStatus: String? = null,
+    val paymentIssueReason: String? = null,
+    val paymentDecisionReason: String? = null
 )
 
 @Serializable
@@ -83,7 +89,12 @@ fun OrderPaymentSummary.toResponse():
         remainingAmount = remainingAmount,
         cashPaid = cashPaid,
         cardPaid = cardPaid,
-        paymentStatus = paymentStatus
+        paymentStatus = paymentStatus,
+        overpaidAmount = overpaidAmount,
+        approvedShortfall = approvedShortfall,
+        paymentIssueStatus = paymentIssueStatus,
+        paymentIssueReason = paymentIssueReason,
+        paymentDecisionReason = paymentDecisionReason
     )
 }
 
@@ -97,10 +108,13 @@ fun Application.configurePaymentRoutes() {
     }
 
     val repository = PaymentRepository(dataSource)
+    val issues = PaymentIssueRepository(dataSource)
 
     routing {
         authenticate("orderflow-jwt") {
 
+            post("/courier/orders/{id}/payment-issue") { call.handleIssue(issues, UserRole.COURIER) }
+            post("/manager/orders/{id}/payment-issue") { call.handleIssue(issues, UserRole.MANAGER) }
             // Manager payment
 
             post("/manager/orders/{id}/payments") {
@@ -222,7 +236,9 @@ private suspend fun ApplicationCall.handlePayment(
         amount = request.amount,
         method = method,
         userId = user.id,
-        userRole = requiredRole
+        userRole = requiredRole,
+        allowOverpayment = request.allowOverpayment,
+        authVersion = user.authVersion
     )
 
     when (result) {
@@ -289,4 +305,22 @@ private suspend fun ApplicationCall.handlePayment(
             )
         }
     }
+}
+
+@Serializable
+data class PaymentIssueRequest(val action: String, val reason: String)
+@Serializable
+data class PaymentIssueResponse(val message: String)
+private suspend fun ApplicationCall.handleIssue(repo: PaymentIssueRepository, role: UserRole) {
+    if (!requireRole(role)) return
+    val user = principal<AuthenticatedUser>()!!
+    val id = parameters["id"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+    val req = try { receive<PaymentIssueRequest>() } catch (e: BadRequestException) { null }
+        catch (e: ContentTransformationException) { null } catch (e: SerializationException) { null }
+    if (id == null || req == null || req.reason.trim().length !in 1..1000 ||
+        req.action !in (if(role==UserRole.COURIER) setOf("OPEN") else setOf("ACCEPTED","REQUIRE_FULL","REJECTED","PICKUP"))) {
+        respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid payment issue request")); return
+    }
+    if (repo.act(id,user.id,role,user.authVersion,req.action,req.reason.trim())) respond(HttpStatusCode.OK, PaymentIssueResponse("Action saved"))
+    else respond(HttpStatusCode.Conflict, ErrorResponse("Action not allowed for this order; refresh and check payment status"))
 }

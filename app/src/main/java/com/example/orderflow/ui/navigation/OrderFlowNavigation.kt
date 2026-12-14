@@ -1,4 +1,3 @@
-
 package com.example.orderflow.ui.navigation
 
 import androidx.compose.foundation.layout.*
@@ -19,7 +18,9 @@ import com.example.orderflow.domain.model.UserRole
 import com.example.orderflow.ui.manager.dashboard.ManagerDashboardScreen
 import com.example.orderflow.ui.manager.products.ProductListScreen
 import com.example.orderflow.ui.manager.couriers.CourierListScreen
+import com.example.orderflow.ui.courier.operations.*
 import com.example.orderflow.ui.manager.operations.ManagerOrdersScreen
+import com.example.orderflow.ui.notifications.NotificationsScreen
 import com.example.orderflow.ui.manager.operations.ManagerWalletsScreen
 import com.example.orderflow.ui.manager.operations.ManagerWithdrawalsScreen
 
@@ -34,6 +35,7 @@ fun OrderFlowNavigation(
 
     val navController = rememberNavController()
     var operationsBusy by remember { mutableStateOf(false) }
+    var requestedManagerOrder by remember(session.userId) { mutableStateOf<String?>(null) }
 
     val bottomDestinations =
         RoleNavigation.bottomDestinations(session.role)
@@ -90,6 +92,9 @@ fun OrderFlowNavigation(
                     }
                 },
 
+                actions = {
+                    if (currentDestination != AppDestination.NOTIFICATIONS) IconButton(onClick = { navController.navigate(AppDestination.NOTIFICATIONS.route) { launchSingleTop = true } }, enabled = !operationsBusy && !isLoading) { Icon(AppDestination.NOTIFICATIONS.icon, contentDescription = "Notifications") }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor =
                         MaterialTheme.colorScheme.surface
@@ -260,10 +265,14 @@ fun OrderFlowNavigation(
 
                                 } else {
 
-                                    NavigationPlaceholder(
-                                        destination = destination,
-                                        session = session
-                                    )
+                                    CourierDashboardScreen(session.userId,
+                                        onAvailable = { navController.navigate(AppDestination.AVAILABLE_ORDERS.route) { launchSingleTop = true } },
+                                        onOrders = { navController.navigate(AppDestination.COURIER_ORDERS.route) { launchSingleTop = true } },
+                                        onWallet = { navController.navigate(AppDestination.WALLET.route) { launchSingleTop = true } },
+                                        onWithdrawals = {
+                                            navController.navigate(AppDestination.MORE.route) { launchSingleTop = true }
+                                            navController.navigate(AppDestination.COURIER_WITHDRAWALS.route) { launchSingleTop = true }
+                                        })
                                 }
                             }
 
@@ -298,7 +307,7 @@ fun OrderFlowNavigation(
                             }
 
                             AppDestination.MANAGER_ORDERS -> {
-                                if (session.role == UserRole.MANAGER) ManagerOrdersScreen { operationsBusy = it }
+                                if (session.role == UserRole.MANAGER) ManagerOrdersScreen(initialOrderId = requestedManagerOrder, onInitialOrderConsumed = { requestedManagerOrder = null }) { operationsBusy = it }
                                 else NavigationPlaceholder(destination, session)
                             }
 
@@ -312,12 +321,25 @@ fun OrderFlowNavigation(
                                 else NavigationPlaceholder(destination, session)
                             }
 
+                            AppDestination.AVAILABLE_ORDERS -> CourierOrdersScreen(session.userId, true) { operationsBusy = it }
+                            AppDestination.COURIER_ORDERS -> CourierOrdersScreen(session.userId, false) { operationsBusy = it }
+                            AppDestination.WALLET -> CourierWalletScreen(session.userId) {
+                                navController.navigate(AppDestination.MORE.route) { popUpTo(navController.graph.findStartDestination().id); launchSingleTop = true }
+                                navController.navigate(AppDestination.COURIER_WITHDRAWALS.route) { launchSingleTop = true }
+                            }
+                            AppDestination.COURIER_WITHDRAWALS -> CourierWithdrawalsScreen(session.userId) { operationsBusy = it }
+
+                            AppDestination.NOTIFICATIONS -> NotificationsScreen(session.userId, onOrder = if (session.role == UserRole.MANAGER) ({ id: String ->
+                                requestedManagerOrder = id
+                                navController.navigate(AppDestination.MANAGER_ORDERS.route) { popUpTo(navController.graph.findStartDestination().id); launchSingleTop = true }
+                            }) else null)
+
                             AppDestination.MORE -> {
 
                                 MoreScreen(
                                     session = session,
                                     destinations =
-                                        moreDestinations,
+                                        moreDestinations.filterNot { it == AppDestination.PROFILE },
                                     isLoading = isLoading,
                                     onNavigate = { page ->
 

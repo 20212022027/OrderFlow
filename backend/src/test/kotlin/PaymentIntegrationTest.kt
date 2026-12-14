@@ -634,6 +634,65 @@ class PaymentIntegrationTest {
                         }
                 }
 
+                // Batch 04.1: explicit overpayment, pre-paid delivery vs self pickup, shortfall approval.
+                val pickup = client.createTestOrder(orderRequest.copy(courierReward = 0, deliveryMethod = "SELF_PICKUP"), managerToken)
+                assertEquals("SELF_PICKUP", pickup.deliveryMethod)
+                assertTrue(pickup.orderNumber.matches(Regex("ORD-[0-9]{6,}")))
+                val pickupPath = "/manager/orders/${pickup.id}"
+                assertEquals(HttpStatusCode.Conflict, client.orderAction("/courier/orders/${pickup.id}/accept", courierToken).status)
+                val available = client.get("/courier/orders/available?limit=100") { bearerAuth(courierToken) }
+                assertEquals(HttpStatusCode.OK, available.status)
+                assertTrue(!available.bodyAsText().contains(pickup.id))
+                val excess = client.postJson("$pickupPath/payments", CreatePaymentRequest(3300, "CASH", true), managerToken)
+                assertEquals(HttpStatusCode.Created, excess.status)
+                val extraSummary = client.getSummary(pickupPath,managerToken)
+                assertEquals("OVERPAID", extraSummary.paymentStatus)
+                assertEquals(3300L, extraSummary.paidAmount)
+                assertEquals(300L, extraSummary.overpaidAmount)
+                assertEquals(0L, extraSummary.remainingAmount)
+                assertEquals(HttpStatusCode.Conflict, client.makePayment(pickupPath,1,"CASH",managerToken).status)
+                assertEquals(HttpStatusCode.OK, client.postJson("$pickupPath/payment-issue", com.orderflow.payments.PaymentIssueRequest("PICKUP","Test collection"), managerToken).status)
+                val prepaid = client.createTestOrder(orderRequest,managerToken)
+                val prepaidPath = "/manager/orders/${prepaid.id}"
+                assertEquals(HttpStatusCode.Created, client.makePayment(prepaidPath,3000,"CARD",managerToken).status)
+                assertEquals(HttpStatusCode.OK, client.orderAction("/courier/orders/${prepaid.id}/accept",courierToken).status)
+                val shortOrder = client.createTestOrder(orderRequest,managerToken)
+                val sm = "/manager/orders/${shortOrder.id}"
+                val sc = "/courier/orders/${shortOrder.id}"
+                assertEquals(HttpStatusCode.OK,client.orderAction("$sc/accept",courierToken).status)
+                assertEquals(HttpStatusCode.OK,client.orderAction("$sc/start",courierToken).status)
+                assertEquals(HttpStatusCode.Created,client.makePayment(sc,2700,"CASH",courierToken).status)
+                val report = com.orderflow.payments.PaymentIssueRequest("OPEN","Customer has insufficient funds")
+                assertEquals(HttpStatusCode.Conflict,client.postJson("$sc/payment-issue",report,otherCourierToken).status)
+                assertEquals(HttpStatusCode.OK,client.postJson("$sc/payment-issue",report,courierToken).status)
+                assertEquals("OPEN",client.getSummary(sm,managerToken).paymentIssueStatus)
+                assertEquals(HttpStatusCode.Conflict,client.orderAction("$sc/complete",courierToken).status)
+                val acceptShort = com.orderflow.payments.PaymentIssueRequest("ACCEPTED","Approve short payment")
+                assertEquals(HttpStatusCode.Conflict,client.postJson("$sm/payment-issue",acceptShort,otherManagerToken).status)
+                assertEquals(HttpStatusCode.BadRequest,client.postJson("$sc/payment-issue",acceptShort,courierToken).status)
+                assertEquals(HttpStatusCode.OK,client.postJson("$sm/payment-issue",com.orderflow.payments.PaymentIssueRequest("REQUIRE_FULL","Collect the balance"),managerToken).status)
+                assertEquals(HttpStatusCode.Conflict,client.orderAction("$sc/complete",courierToken).status)
+                assertEquals(HttpStatusCode.OK,client.postJson("$sc/payment-issue",report,courierToken).status)
+                assertEquals(HttpStatusCode.OK,client.postJson("$sm/payment-issue",acceptShort,managerToken).status)
+                val approved = client.getSummary(sm,managerToken)
+                assertEquals("SHORT_PAYMENT_ACCEPTED",approved.paymentStatus)
+                assertEquals(2700L,approved.paidAmount)
+                assertEquals(300L,approved.approvedShortfall)
+                assertEquals(0L,approved.remainingAmount)
+                assertEquals(HttpStatusCode.Conflict,client.makePayment(sm,300,"CASH",managerToken).status)
+                assertEquals(HttpStatusCode.OK,client.orderAction("$sc/complete",courierToken).status)
+                DriverManager.getConnection(dbUrl,dbUser,dbPassword).use { c ->
+                    c.prepareStatement("SELECT COUNT(*) FROM order_payment_issue_events WHERE order_id=?").use { q ->
+                        q.setObject(1,UUID.fromString(shortOrder.id));q.executeQuery().use { r -> assertTrue(r.next());assertEquals(4L,r.getLong(1)) }
+                    }
+                    c.prepareStatement("SELECT COUNT(*) FROM notifications WHERE order_id=? AND user_id=? AND title='Payment issue'").use { q ->
+                        q.setObject(1,UUID.fromString(shortOrder.id));q.setObject(2,manager.id);q.executeQuery().use { r -> assertTrue(r.next());assertEquals(2L,r.getLong(1)) }
+                    }
+                    c.prepareStatement("SELECT total_earnings FROM wallets WHERE courier_id=?").use { q ->
+                        q.setObject(1,courier.id);q.executeQuery().use { r -> assertTrue(r.next());assertEquals(250L,r.getLong(1)) }
+                    }
+                }
+
                 // 26. Payment for cancelled order
 
                 val cancelledOrder = client.createTestOrder(

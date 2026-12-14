@@ -62,7 +62,8 @@ class PaymentSummaryRepository(
                         FROM payments
                         WHERE order_id = o.id
                           AND method = 'CARD'
-                    ) AS card_paid
+                    ) AS card_paid,
+                    o.approved_shortfall, o.payment_issue_status, o.payment_issue_reason, o.payment_decision_reason
 
                 FROM orders o
                 WHERE o.id = ?
@@ -99,7 +100,11 @@ class PaymentSummaryRepository(
 
                                 cardPaid = result
                                     .getBigDecimal("card_paid")
-                                    .longValueExact()
+                                    .longValueExact(),
+                                approvedShortfall = result.getLong("approved_shortfall"),
+                                paymentIssueStatus = result.getString("payment_issue_status"),
+                                paymentIssueReason = result.getString("payment_issue_reason"),
+                                paymentDecisionReason = result.getString("payment_decision_reason")
                             )
                         }
                     }

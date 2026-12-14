@@ -32,6 +32,7 @@ class CourierOrderRepository(
                     FROM orders
                     WHERE status = 'AVAILABLE'
                       AND courier_id IS NULL
+                      AND delivery_method = 'COURIER_DELIVERY'
                     ORDER BY created_at DESC, id DESC
                     LIMIT ? OFFSET ?
                 )

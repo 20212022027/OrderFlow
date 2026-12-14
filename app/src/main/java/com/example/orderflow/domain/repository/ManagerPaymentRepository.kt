@@ -8,8 +8,11 @@ interface ManagerPaymentRepository {
     suspend fun registerPayment(
         orderId: String,
         amount: Long,
-        method: PaymentMethod
+        method: PaymentMethod,
+        allowOverpayment: Boolean = false
     ): ApiResult<RegisteredPayment>
+
+    suspend fun paymentIssue(orderId: String, action: String, reason: String): ApiResult<String>
 
     suspend fun getPayments(
         orderId: String

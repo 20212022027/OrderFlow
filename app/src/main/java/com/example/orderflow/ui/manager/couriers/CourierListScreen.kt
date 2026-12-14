@@ -446,34 +446,7 @@ private fun CourierFilterRow(
     onFilterSelected: (CourierFilter) -> Unit
 
 ) {
-
-    Row(
-
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-
-        horizontalArrangement =
-            Arrangement.spacedBy(8.dp)
-
-    ) {
-
-        CourierFilter.entries.filter { it != CourierFilter.INACTIVE }.forEach { filter ->
-
-            FilterChip(
-
-                selected = selectedFilter == filter,
-
-                onClick = {
-                    onFilterSelected(filter)
-                },
-
-                label = {
-                    Text(filter.title)
-                }
-            )
-        }
-    }
+    com.example.orderflow.ui.manager.operations.FilterRow(CourierFilter.entries.filter { it != CourierFilter.INACTIVE }, selectedFilter, true, { it.title }, onFilterSelected)
 }
 
 @Composable

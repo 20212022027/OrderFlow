@@ -46,6 +46,18 @@ internal object ManagerOperationRules {
     fun canPay(order: OrderDetails, summary: PaymentSummary): Boolean =
         order.status != OrderStatus.CANCELLED && summary.remainingAmount > 0
 
+    fun issueActions(order: OrderDetails, summary: PaymentSummary): Set<String> {
+        if (order.deliveryMethod == "SELF_PICKUP" && order.status == OrderStatus.AVAILABLE && summary.remainingAmount == 0L) return setOf("PICKUP")
+        if (order.status !in setOf(OrderStatus.ON_THE_WAY, OrderStatus.DELIVERED) || summary.remainingAmount <= 0L || summary.paymentIssueStatus !in setOf("OPEN", "REQUIRE_FULL", "REJECTED")) return emptySet()
+        return buildSet {
+            add("ACCEPTED")
+            if (summary.paymentIssueStatus != "REQUIRE_FULL") add("REQUIRE_FULL")
+            if (order.status != OrderStatus.DELIVERED && summary.paymentIssueStatus != "REJECTED") add("REJECTED")
+        }
+    }
+
+    fun receivedAmount(raw: String, summary: PaymentSummary): Long? = cents(raw)?.takeIf { summary.remainingAmount > 0 && it > 0 && it <= Long.MAX_VALUE - summary.paidAmount }
+
     fun paymentAmount(raw: String, remaining: Long): Long? = cents(raw)?.takeIf { it in 1..remaining }
 
     fun withdrawalActions(request: WithdrawalRequest, managerId: String): Set<WithdrawalAction> {

@@ -37,6 +37,7 @@ internal class ManagerOrdersViewModel(
     var notes by mutableStateOf("")
     var reward by mutableStateOf("0.00")
     var schedule by mutableStateOf("")
+    var deliveryMethod by mutableStateOf("COURIER_DELIVERY")
     var quantities by mutableStateOf<Map<String, String>>(emptyMap()); private set
 
     private fun launchOperation(block: suspend () -> Unit) {
@@ -77,7 +78,7 @@ internal class ManagerOrdersViewModel(
     }
     fun create() {
         if (busy) return
-        name = ""; phone = ""; address = ""; notes = ""; reward = "0.00"; schedule = ""; quantities = emptyMap()
+        name = ""; phone = ""; address = ""; notes = ""; reward = "0.00"; schedule = ""; deliveryMethod = "COURIER_DELIVERY"; quantities = emptyMap()
         createUncertain = false; page = OrderPage.CREATE
         launchOperation { loadProducts() }
     }
@@ -89,7 +90,7 @@ internal class ManagerOrdersViewModel(
         val input = ManagerOperationRules.orderInput(name, phone, address, notes, reward, schedule, products, quantities)
         if (input == null) { error = "Check required fields, quantities, USD reward and optional future delivery date."; return }
         launchOperation {
-            when (val result = orders.createOrder(input)) {
+            when (val result = orders.createOrder(input.copy(deliveryMethod = deliveryMethod))) {
                 is ApiResult.Success -> {
                     selectedId = result.data.id; page = OrderPage.DETAILS; paymentUncertain = false
                     message = "Order created. Verify the final server prices and totals."
@@ -140,13 +141,25 @@ internal class ManagerOrdersViewModel(
             if (actionError != null) error = listOfNotNull(actionError, error?.takeIf { it != actionError }).joinToString("\n")
         }
     }
+    fun paymentIssue(action: String, reason: String) {
+        val o = order ?: return; val s = summary ?: return
+        if (busy || paymentUncertain || reason.trim().length !in 1..1000) return
+        if (action !in ManagerOperationRules.issueActions(o, s)) return
+        launchOperation {
+            when(val r = paymentsRepository.paymentIssue(o.id, action, reason.trim())) {
+                is ApiResult.Success -> message = r.data
+                is ApiResult.Failure -> error = r.message + ". Refresh and verify the outcome."
+            }
+            val previousError = error; loadDetails(o.id); if (previousError != null) error = previousError
+        }
+    }
     fun pay(raw: String, method: PaymentMethod) {
         val o = order ?: return; val s = summary ?: return
         if (busy || paymentUncertain || !ManagerOperationRules.canPay(o, s)) return
-        val amount = ManagerOperationRules.paymentAmount(raw, s.remainingAmount)
-        if (amount == null) { error = "Enter a positive USD amount not exceeding the remaining balance."; return }
+        val amount = ManagerOperationRules.receivedAmount(raw, s)
+        if (amount == null) { error = "Enter a valid positive USD amount."; return }
         launchOperation {
-            when (val result = paymentsRepository.registerPayment(o.id, amount, method)) {
+            when (val result = paymentsRepository.registerPayment(o.id, amount, method, amount > s.remainingAmount)) {
                 is ApiResult.Success -> message = "Payment recorded"
                 is ApiResult.Failure -> {
                     paymentUncertain = uncertain(result)

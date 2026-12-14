@@ -1,9 +1,10 @@
-
 package com.example.orderflow.data.remote.network
 
 import com.example.orderflow.data.remote.api.ManagerFinanceApi
+import com.example.orderflow.data.remote.api.NotificationsApi
 import com.example.orderflow.data.remote.api.ManagerOrderApi
 import com.example.orderflow.data.remote.api.CourierApi
+import com.example.orderflow.data.remote.api.CourierOperationsApi
 import com.example.orderflow.data.remote.api.ProductApi
 import com.example.orderflow.data.remote.api.ManagerPaymentApi
 import com.example.orderflow.data.remote.api.AuthApi
@@ -76,7 +77,7 @@ object ApiClient {
         retrofit.create(ProductApi::class.java)
     }
 
-    val courierApi: CourierApi by lazy {
+    private val courierRetrofit: Retrofit by lazy {
 
         val courierHttpClient = httpClient.newBuilder()
             .retryOnConnectionFailure(false)
@@ -101,8 +102,12 @@ object ApiClient {
         retrofit.newBuilder()
             .client(courierHttpClient)
             .build()
-            .create(CourierApi::class.java)
     }
+
+    val courierApi: CourierApi by lazy { courierRetrofit.create(CourierApi::class.java) }
+    val courierOperationsApi: CourierOperationsApi by lazy { courierRetrofit.create(CourierOperationsApi::class.java) }
+
+    val notificationsApi: NotificationsApi by lazy { courierRetrofit.create(NotificationsApi::class.java) }
 
     val managerOrderApi: ManagerOrderApi by lazy {
 
@@ -111,7 +116,7 @@ object ApiClient {
 
     val managerPaymentApi: ManagerPaymentApi by lazy {
 
-        retrofit.create(ManagerPaymentApi::class.java)
+        courierRetrofit.create(ManagerPaymentApi::class.java)
     }
 
     val managerFinanceApi: ManagerFinanceApi by lazy {

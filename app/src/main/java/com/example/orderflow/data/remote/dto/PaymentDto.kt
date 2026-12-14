@@ -12,7 +12,10 @@ data class CreatePaymentRequestDto(
     val amount: Long,
 
     @SerializedName("method")
-    val method: String
+    val method: String,
+
+    @SerializedName("allowOverpayment")
+    val allowOverpayment: Boolean = false
 )
 
 @Keep
@@ -54,7 +57,12 @@ data class PaymentSummaryDto(
     val cardPaid: Long?,
 
     @SerializedName("paymentStatus")
-    val paymentStatus: String?
+    val paymentStatus: String?,
+    @SerializedName("overpaidAmount") val overpaidAmount: Long? = null,
+    @SerializedName("approvedShortfall") val approvedShortfall: Long? = null,
+    @SerializedName("paymentIssueStatus") val paymentIssueStatus: String? = null,
+    @SerializedName("paymentIssueReason") val paymentIssueReason: String? = null,
+    @SerializedName("paymentDecisionReason") val paymentDecisionReason: String? = null
 )
 
 @Keep
@@ -96,8 +104,13 @@ fun PaymentSummaryDto.toDomain(): PaymentSummary {
     val card = requireNotNull(cardPaid)
 
     require(total >= 0)
-    require(paid in 0..total)
-    require(remaining == total - paid)
+    val excess = overpaidAmount ?: 0L
+    val shortfall = approvedShortfall ?: 0L
+    require(paid >= 0 && excess == (paid - total).coerceAtLeast(0))
+    require(shortfall in 0..(total - paid).coerceAtLeast(0))
+    require(shortfall == 0L || (paymentIssueStatus == "ACCEPTED" && shortfall == total - paid))
+    require(remaining == (total - paid - shortfall).coerceAtLeast(0))
+    require(paymentIssueStatus == null || paymentIssueStatus in setOf("OPEN","ACCEPTED","REQUIRE_FULL","REJECTED","RESOLVED"))
     require(cash >= 0 && card >= 0)
     require(Math.addExact(cash, card) == paid)
 
@@ -106,6 +119,8 @@ fun PaymentSummaryDto.toDomain(): PaymentSummary {
     )
 
     val expectedStatus = when {
+        excess > 0 -> OrderPaymentStatus.OVERPAID
+        shortfall > 0 -> OrderPaymentStatus.SHORT_PAYMENT_ACCEPTED
         remaining == 0L -> OrderPaymentStatus.PAID
         paid == 0L -> OrderPaymentStatus.UNPAID
         else -> OrderPaymentStatus.PARTIALLY_PAID
@@ -119,7 +134,9 @@ fun PaymentSummaryDto.toDomain(): PaymentSummary {
         remainingAmount = remaining,
         cashPaid = cash,
         cardPaid = card,
-        paymentStatus = status
+        paymentStatus = status,
+        overpaidAmount = excess, approvedShortfall = shortfall,
+        paymentIssueStatus = paymentIssueStatus, paymentIssueReason = paymentIssueReason, paymentDecisionReason = paymentDecisionReason
     )
 }
 
@@ -130,3 +147,8 @@ fun CreatePaymentResponseDto.toDomain(): RegisteredPayment {
         summary = requireNotNull(summary).toDomain()
     )
 }
+
+@Keep
+data class PaymentIssueRequestDto(@SerializedName("action") val action: String, @SerializedName("reason") val reason: String)
+@Keep
+data class PaymentIssueResponseDto(@SerializedName("message") val message: String?)

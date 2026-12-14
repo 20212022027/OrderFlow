@@ -703,6 +703,9 @@ private fun FinancialOverviewCard(
             title = "Card Payments",
             amount = data.cardPaid
         )
+        FinancialValueRow(title = "Overpayment (unallocated)", amount = data.overpaidAmount)
+        FinancialValueRow(title = "Approved shortfall", amount = data.approvedShortfall)
+        FinancialValueRow(title = "Sales received (excluding excess)", amount = data.actualSalesReceived)
     }
 
 
@@ -746,6 +749,7 @@ private fun FinancialOverviewCard(
             amount = data.totalOrderValue
         )
 
+        FinancialValueRow(title = "Approved shortfall", amount = -data.approvedShortfall)
         FinancialValueRow(
             title = "Courier Rewards",
             amount = -data.courierRewards,

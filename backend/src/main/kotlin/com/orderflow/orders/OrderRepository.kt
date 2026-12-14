@@ -41,7 +41,8 @@ data class OrderRecord(
     val createdAt: OffsetDateTime,
     val scheduledDeliveryAt: OffsetDateTime?,
     val courierFirstName: String? = null,
-    val courierLastName: String? = null
+    val courierLastName: String? = null,
+    val deliveryMethod: String = "COURIER_DELIVERY"
 ) {
     val totalAmount: Long
         get() = items.fold(0L) { total, item ->
@@ -65,12 +66,15 @@ class OrderRepository(
         courierReward: Long,
         managerId: UUID,
         notes: String = "",
-        scheduledDeliveryAt: OffsetDateTime? = null
+        scheduledDeliveryAt: OffsetDateTime? = null,
+        deliveryMethod: String = "COURIER_DELIVERY"
     ): OrderRecord = withContext(Dispatchers.IO) {
 
         require(items.isNotEmpty())
         require(items.all { it.quantity > 0 })
         require(courierReward >= 0)
+        require(deliveryMethod in setOf("COURIER_DELIVERY", "SELF_PICKUP"))
+        require(deliveryMethod != "SELF_PICKUP" || courierReward == 0L)
         require(
             items.map { it.productId }.distinct().size ==
                     items.size
@@ -131,12 +135,16 @@ class OrderRepository(
 
                 // Validate total amount before saving
 
-                orderItems.fold(0L) { total, item ->
+                val totalAmount = orderItems.fold(0L) { total, item ->
                     Math.addExact(total, item.totalPrice)
                 }
+                require(courierReward <= totalAmount) { "Courier reward exceeds order total" }
 
                 val orderId = UUID.randomUUID()
-                val orderNumber = "ORD-$orderId"
+                val number = connection.createStatement().use { s ->
+                    s.executeQuery("SELECT nextval('orderflow_order_number_seq')").use { r -> check(r.next()); r.getLong(1) }
+                }
+                val orderNumber = "ORD-" + number.toString().padStart(6, '0')
 
                 val orderSql = """
                     INSERT INTO orders (
@@ -149,11 +157,11 @@ class OrderRepository(
                         manager_id,
                         status,
                         notes,
-                        scheduled_delivery_at
+                        scheduled_delivery_at, delivery_method
                     )
                     VALUES (
                         ?, ?, ?, ?, ?, ?, ?,
-                        'AVAILABLE', ?, ?
+                        'AVAILABLE', ?, ?, ?
                     )
                     RETURNING created_at
                 """.trimIndent()
@@ -175,6 +183,7 @@ class OrderRepository(
                             scheduledDeliveryAt
                         )
 
+                        statement.setString(10, deliveryMethod)
                         statement.executeQuery()
                             .use { result ->
                                 check(result.next())
@@ -216,7 +225,7 @@ class OrderRepository(
                         statement.executeBatch()
                     }
 
-                OrderNotificationService.notifyNewOrder(
+                if (deliveryMethod == "COURIER_DELIVERY") OrderNotificationService.notifyNewOrder(
                     connection = connection,
                     orderId = orderId
                 )
@@ -237,7 +246,8 @@ class OrderRepository(
                     notes = notes,
                     createdAt = createdAt,
                     scheduledDeliveryAt =
-                        scheduledDeliveryAt
+                        scheduledDeliveryAt,
+                    deliveryMethod = deliveryMethod
                 )
 
             } catch (e: Exception) {

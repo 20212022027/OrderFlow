@@ -17,7 +17,8 @@ data class OrderDetails(
     val createdAt: Long,
     val scheduledDeliveryAt: Long?,
     val courierFirstName: String? = null,
-    val courierLastName: String? = null
+    val courierLastName: String? = null,
+    val deliveryMethod: String = "COURIER_DELIVERY"
 ) {
 
     val netRevenue: Long

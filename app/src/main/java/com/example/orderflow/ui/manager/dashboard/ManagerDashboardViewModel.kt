@@ -155,6 +155,8 @@ class ManagerDashboardViewModel(
             var totalOrderValue = 0L
             var paidAmount = 0L
             var remainingAmount = 0L
+            var overpaidAmount = 0L
+            var approvedShortfall = 0L
 
             var cashPaid = 0L
             var cardPaid = 0L
@@ -209,6 +211,9 @@ class ManagerDashboardViewModel(
                     summary.remainingAmount
                 )
 
+                overpaidAmount = Math.addExact(overpaidAmount, summary.overpaidAmount)
+                approvedShortfall = Math.addExact(approvedShortfall, summary.approvedShortfall)
+
                 cashPaid = Math.addExact(
                     cashPaid,
                     summary.cashPaid
@@ -239,7 +244,7 @@ class ManagerDashboardViewModel(
 
             require(
                 Math.addExact(
-                    paidAmount,
+                    Math.addExact(paidAmount - overpaidAmount, approvedShortfall),
                     remainingAmount
                 ) == totalOrderValue
             )
@@ -262,7 +267,9 @@ class ManagerDashboardViewModel(
                     courierRewards = courierRewards,
 
                     earnedCourierRewards =
-                        earnedCourierRewards
+                        earnedCourierRewards,
+                    overpaidAmount = overpaidAmount,
+                    approvedShortfall = approvedShortfall
                 )
             )
 

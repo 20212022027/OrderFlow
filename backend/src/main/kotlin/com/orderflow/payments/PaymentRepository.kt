@@ -3,6 +3,7 @@ package com.orderflow.payments
 
 import com.orderflow.notifications.PaymentNotificationService
 import com.orderflow.users.UserRole
+import com.orderflow.users.lockActiveCourier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.OffsetDateTime
@@ -27,13 +28,21 @@ data class OrderPaymentSummary(
     val totalAmount: Long,
     val paidAmount: Long,
     val cashPaid: Long,
-    val cardPaid: Long
+    val cardPaid: Long,
+    val approvedShortfall: Long = 0,
+    val paymentIssueStatus: String? = null,
+    val paymentIssueReason: String? = null,
+    val paymentDecisionReason: String? = null
 ) {
     val remainingAmount: Long
-        get() = totalAmount - paidAmount
+        get() = (totalAmount - paidAmount - approvedShortfall).coerceAtLeast(0)
+
+    val overpaidAmount: Long get() = (paidAmount - totalAmount).coerceAtLeast(0)
 
     val paymentStatus: String
         get() = when {
+            overpaidAmount > 0 -> "OVERPAID"
+            approvedShortfall > 0 -> "SHORT_PAYMENT_ACCEPTED"
             remainingAmount == 0L -> "PAID"
             paidAmount == 0L -> "UNPAID"
             else -> "PARTIALLY_PAID"
@@ -69,7 +78,9 @@ class PaymentRepository(
         amount: Long,
         method: RecordedPaymentMethod,
         userId: UUID,
-        userRole: UserRole
+        userRole: UserRole,
+        allowOverpayment: Boolean = false,
+        authVersion: Long? = null
     ): PaymentResult = withContext<PaymentResult>(Dispatchers.IO) {
 
         if (amount <= 0) {
@@ -82,6 +93,9 @@ class PaymentRepository(
 
             try {
 
+                if (userRole == UserRole.COURIER && (authVersion == null || !connection.lockActiveCourier(userId, authVersion))) {
+                    connection.rollback(); return@withContext PaymentResult.OrderNotFound
+                }
                 // 1. Lock the order and check ownership
 
                 val ownerColumn = when (userRole) {
@@ -145,101 +159,17 @@ class PaymentRepository(
                     return@withContext PaymentResult.InvalidOrderStatus
                 }
 
-                // 3. Calculate order total
-
-                val totalSql = """
-                    SELECT COALESCE(
-                        SUM(quantity::NUMERIC * unit_price),
-                        0
-                    ) AS total_amount
-                    FROM order_items
-                    WHERE order_id = ?
-                """.trimIndent()
-
-                val totalAmount = connection
-                    .prepareStatement(totalSql)
-                    .use { statement ->
-
-                        statement.setObject(1, orderId)
-
-                        statement.executeQuery().use { result ->
-
-                            check(result.next())
-
-                            result.getBigDecimal(
-                                "total_amount"
-                            ).longValueExact()
-                        }
-                    }
-
-                // 4. Calculate existing payments
-
-                val paymentsSql = """
-                    SELECT
-                        COALESCE(SUM(amount), 0)
-                            AS paid_amount,
-
-                        COALESCE(
-                            SUM(amount) FILTER (
-                                WHERE method = 'CASH'
-                            ), 0
-                        ) AS cash_paid,
-
-                        COALESCE(
-                            SUM(amount) FILTER (
-                                WHERE method = 'CARD'
-                            ), 0
-                        ) AS card_paid
-
-                    FROM payments
-                    WHERE order_id = ?
-                """.trimIndent()
-
-                val currentSummary = connection
-                    .prepareStatement(paymentsSql)
-                    .use { statement ->
-
-                        statement.setObject(1, orderId)
-
-                        statement.executeQuery().use { result ->
-
-                            check(result.next())
-
-                            OrderPaymentSummary(
-                                totalAmount = totalAmount,
-
-                                paidAmount = result
-                                    .getBigDecimal("paid_amount")
-                                    .longValueExact(),
-
-                                cashPaid = result
-                                    .getBigDecimal("cash_paid")
-                                    .longValueExact(),
-
-                                cardPaid = result
-                                    .getBigDecimal("card_paid")
-                                    .longValueExact()
-                            )
-                        }
-                    }
-
-                // 5. Prevent overpayment
-
+                val currentSummary = readLockedPaymentSummary(connection, orderId)
                 if (currentSummary.remainingAmount <= 0) {
-
                     connection.rollback()
-
                     return@withContext PaymentResult.AlreadyPaid
                 }
-
-                if (amount > currentSummary.remainingAmount) {
-
+                if (amount > currentSummary.remainingAmount && !allowOverpayment) {
                     connection.rollback()
-
-                    return@withContext PaymentResult.Overpayment(
-                        remainingAmount =
-                            currentSummary.remainingAmount
-                    )
+                    return@withContext PaymentResult.Overpayment(currentSummary.remainingAmount)
+                }
+                if (amount > Long.MAX_VALUE - currentSummary.paidAmount) {
+                    connection.rollback(); return@withContext PaymentResult.InvalidAmount
                 }
 
                 // 6. Register payment
@@ -279,28 +209,12 @@ class PaymentRepository(
                         }
                     }
 
-                // 8. Prepare updated payment summary
-
-                val updatedSummary = OrderPaymentSummary(
-                    totalAmount = totalAmount,
-
-                    paidAmount =
-                        currentSummary.paidAmount + amount,
-
-                    cashPaid =
-                        currentSummary.cashPaid +
-                                if (
-                                    method ==
-                                    RecordedPaymentMethod.CASH
-                                ) amount else 0L,
-
-                    cardPaid =
-                        currentSummary.cardPaid +
-                                if (
-                                    method ==
-                                    RecordedPaymentMethod.CARD
-                                ) amount else 0L
-                )
+                var updatedSummary = readLockedPaymentSummary(connection, orderId)
+                if (updatedSummary.remainingAmount == 0L && updatedSummary.paymentIssueStatus in setOf("OPEN", "REQUIRE_FULL", "REJECTED")) {
+                    connection.prepareStatement("UPDATE orders SET payment_issue_status = 'RESOLVED', payment_decision_reason = 'Full payment received', updated_at = NOW() WHERE id = ?").use { q -> q.setObject(1, orderId); q.executeUpdate() }
+                    recordPaymentIssueEvent(connection, orderId, userId, "RESOLVED", "Full payment received", updatedSummary)
+                    updatedSummary = readLockedPaymentSummary(connection, orderId)
+                }
 
                 val payment = PaymentRecord(
                     id = paymentId,
