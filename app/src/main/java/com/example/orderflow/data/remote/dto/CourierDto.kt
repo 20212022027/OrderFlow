@@ -6,6 +6,7 @@ import com.google.gson.annotations.SerializedName
 import com.example.orderflow.domain.model.CourierInput
 import com.example.orderflow.domain.model.CreatedCourier
 import com.example.orderflow.domain.model.UserRole
+import com.example.orderflow.domain.model.CourierInfo
 
 @Keep
 data class CreateCourierRequestDto(
@@ -72,5 +73,67 @@ fun CreateCourierResponseDto.toDomain(): CreatedCourier {
             },
         role = UserRole.COURIER,
         mustChangePassword = true
+    )
+}
+
+@Keep
+data class CourierResponseDto(
+
+    @SerializedName("id")
+    val id: String?,
+
+    @SerializedName("firstName")
+    val firstName: String?,
+
+    @SerializedName("lastName")
+    val lastName: String?,
+
+    @SerializedName("phoneNumber")
+    val phoneNumber: String?,
+
+    @SerializedName("accessCode")
+    val accessCode: String?,
+
+    @SerializedName("role")
+    val role: String?,
+
+    @SerializedName("isActive")
+    val isActive: Boolean?,
+
+    @SerializedName("mustChangePassword")
+    val mustChangePassword: Boolean?,
+
+    @SerializedName("profileImageUrl")
+    val profileImageUrl: String?
+)
+
+fun CourierResponseDto.toDomain(): CourierInfo {
+
+    require(role == "COURIER")
+
+    return CourierInfo(
+
+        id = requireNotNull(id).also {
+            require(it.isNotBlank())
+        },
+
+        firstName = requireNotNull(firstName),
+
+        lastName = requireNotNull(lastName),
+
+        phoneNumber = requireNotNull(phoneNumber),
+
+        accessCode = requireNotNull(accessCode).also {
+            require(it.isNotBlank())
+        },
+
+        role = UserRole.COURIER,
+
+        isActive = requireNotNull(isActive),
+
+        mustChangePassword =
+            requireNotNull(mustChangePassword),
+
+        profileImageUrl = profileImageUrl
     )
 }

@@ -164,6 +164,8 @@ Required role: MANAGER.
 
 | Method | Endpoint | Description |
 |---|---|---|
+| GET | /manager/couriers | List all courier accounts |
+| GET | /manager/couriers/{id} | Retrieve courier details |
 | POST | /manager/couriers | Create a courier account |
 
 Creating a courier account also initializes the courier's wallet.
@@ -171,6 +173,34 @@ Creating a courier account also initializes the courier's wallet.
 The backend generates an access code and temporary password for the new courier.
 
 Temporary credentials must be handled securely.
+
+### Courier List and Details
+
+Both GET endpoints require the MANAGER role.
+
+The courier list includes active and inactive courier accounts,
+sorted by first name, last name and ID.
+
+Responses contain:
+
+- id
+- firstName
+- lastName
+- phoneNumber
+- accessCode
+- role
+- isActive
+- mustChangePassword
+- profileImageUrl
+
+Passwords and password hashes are never included in GET responses.
+
+Successful GET responses use Cache-Control: no-store.
+
+An invalid courier ID returns 400 Bad Request.
+An unknown ID or an ID belonging to a manager returns 404 Not Found.
+Unauthenticated requests return 401 Unauthorized.
+Courier accounts receive 403 Forbidden.
 
 ## 6. Manager — Product Management
 

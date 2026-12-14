@@ -72,5 +72,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     if (System.getenv("RUN_COURIER_ORDER_INTEGRATION_TESTS") != "true") {
         exclude("**/CourierOrderIntegrationTest.class")
     }
+
+    if (System.getenv("RUN_COURIER_MANAGEMENT_INTEGRATION_TESTS") != "true") {
+        exclude("**/CourierManagementIntegrationTest.class")
+    }
 }
 

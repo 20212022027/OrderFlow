@@ -9,6 +9,8 @@ import com.example.orderflow.data.remote.api.ManagerPaymentApi
 import com.example.orderflow.data.remote.api.AuthApi
 import com.example.orderflow.data.remote.api.SystemApi
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
+import okio.BufferedSink
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -76,7 +78,29 @@ object ApiClient {
 
     val courierApi: CourierApi by lazy {
 
-        retrofit.create(CourierApi::class.java)
+        val courierHttpClient = httpClient.newBuilder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val body = request.body
+                if (request.method != "POST" || body == null) {
+                    return@addInterceptor chain.proceed(request)
+                }
+
+                // Once sent, creation must not be replayed after a failed response.
+                val oneShotBody = object : RequestBody() {
+                    override fun contentType() = body.contentType()
+                    override fun contentLength() = body.contentLength()
+                    override fun isOneShot() = true
+                    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+                }
+                chain.proceed(request.newBuilder().post(oneShotBody).build())
+            }
+            .build()
+
+        retrofit.newBuilder()
+            .client(courierHttpClient)
+            .build()
+            .create(CourierApi::class.java)
     }
 
     val managerOrderApi: ManagerOrderApi by lazy {

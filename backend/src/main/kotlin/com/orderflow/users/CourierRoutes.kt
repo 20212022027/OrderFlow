@@ -17,6 +17,8 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import io.ktor.server.routing.get
+import java.util.UUID
 
 @Serializable
 data class CreateCourierRequest(
@@ -47,8 +49,78 @@ fun Application.configureCourierRoutes() {
 
     val repository = CourierRepository(dataSource)
 
+    val readRepository = CourierReadRepository(dataSource)
+
     routing {
         authenticate("orderflow-jwt") {
+
+            get("/manager/couriers") {
+
+                if (!call.requireRole(UserRole.MANAGER)) {
+                    return@get
+                }
+
+                val couriers =
+                    readRepository.getCouriers()
+
+                call.response.headers.append(
+                    "Cache-Control",
+                    "no-store"
+                )
+
+                call.respond(
+                    HttpStatusCode.OK,
+                    couriers
+                )
+            }
+
+            get("/manager/couriers/{id}") {
+
+                if (!call.requireRole(UserRole.MANAGER)) {
+                    return@get
+                }
+
+                val courierId = call.parameters["id"]
+                    ?.let { value ->
+
+                        runCatching {
+                            UUID.fromString(value)
+                        }.getOrNull()
+                    }
+
+                if (courierId == null) {
+
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ErrorResponse("Invalid courier ID")
+                    )
+
+                    return@get
+                }
+
+                val courier =
+                    readRepository.getCourier(courierId)
+
+                if (courier == null) {
+
+                    call.respond(
+                        HttpStatusCode.NotFound,
+                        ErrorResponse("Courier was not found")
+                    )
+
+                    return@get
+                }
+
+                call.response.headers.append(
+                    "Cache-Control",
+                    "no-store"
+                )
+
+                call.respond(
+                    HttpStatusCode.OK,
+                    courier
+                )
+            }
 
             post("/manager/couriers") {
 
