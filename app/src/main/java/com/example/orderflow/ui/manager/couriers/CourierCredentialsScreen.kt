@@ -34,7 +34,8 @@ import com.example.orderflow.ui.theme.OrderFlowSpacing
 @Composable
 internal fun CourierCredentialsScreen(
     courier: CreatedCourier,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    isReset: Boolean = false
 ) {
 
     val context = LocalContext.current
@@ -74,7 +75,7 @@ internal fun CourierCredentialsScreen(
                 )
 
                 OrderFlowMessage(
-                    message = "Courier created successfully.",
+                    message = if (isReset) "Password reset successfully." else "Courier created successfully.",
                     type = OrderFlowMessageType.SUCCESS
                 )
 

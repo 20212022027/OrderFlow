@@ -79,10 +79,11 @@ object ApiClient {
     val courierApi: CourierApi by lazy {
 
         val courierHttpClient = httpClient.newBuilder()
+            .retryOnConnectionFailure(false)
             .addInterceptor { chain ->
                 val request = chain.request()
                 val body = request.body
-                if (request.method != "POST" || body == null) {
+                if (request.method !in setOf("POST", "PATCH", "PUT") || body == null) {
                     return@addInterceptor chain.proceed(request)
                 }
 
@@ -93,7 +94,7 @@ object ApiClient {
                     override fun isOneShot() = true
                     override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
                 }
-                chain.proceed(request.newBuilder().post(oneShotBody).build())
+                chain.proceed(request.newBuilder().method(request.method, oneShotBody).build())
             }
             .build()
 

@@ -1,5 +1,6 @@
 package com.orderflow.withdrawals
 
+import com.orderflow.users.lockActiveCourier
 import com.orderflow.notifications.WithdrawalNotificationService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +32,8 @@ sealed interface WithdrawalResult {
         val reservedBalance: Long
     ) : WithdrawalResult
 
+    data object AccountUnavailable : WithdrawalResult
+
     data object WalletNotFound : WithdrawalResult
 
     data object InvalidAmount : WithdrawalResult
@@ -48,6 +51,7 @@ class WithdrawalRepository(
 
     suspend fun createWithdrawal(
         courierId: UUID,
+        authVersion: Long,
         amount: Long,
         method: WithdrawalMethod,
         transferDetails: String? = null
@@ -78,6 +82,10 @@ class WithdrawalRepository(
             connection.autoCommit = false
 
             try {
+                if (!connection.lockActiveCourier(courierId, authVersion)) {
+                    connection.rollback()
+                    return@withContext WithdrawalResult.AccountUnavailable
+                }
 
                 // 1. Lock courier wallet
 

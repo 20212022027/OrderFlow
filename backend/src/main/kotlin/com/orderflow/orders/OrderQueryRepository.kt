@@ -101,6 +101,8 @@ class OrderQueryRepository(
                                     "manager_id",
                                     UUID::class.java
                                 ),
+                                courierFirstName = result.getString("courier_first_name"),
+                                courierLastName = result.getString("courier_last_name"),
                                 courierId = result.getObject(
                                     "courier_id",
                                     UUID::class.java

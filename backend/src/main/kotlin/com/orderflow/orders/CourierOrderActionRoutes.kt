@@ -103,7 +103,7 @@ private suspend fun ApplicationCall.handleOrderAction(
     newStatus: String,
     successMessage: String,
     errorMessage: String,
-    action: suspend (UUID, UUID) -> Boolean
+    action: suspend (UUID, UUID, Long) -> Boolean
 ) {
 
     if (!requireRole(UserRole.COURIER)) {
@@ -130,7 +130,8 @@ private suspend fun ApplicationCall.handleOrderAction(
 
     val success = action(
         orderId,
-        courier.id
+        courier.id,
+        courier.authVersion
     )
 
     if (!success) {

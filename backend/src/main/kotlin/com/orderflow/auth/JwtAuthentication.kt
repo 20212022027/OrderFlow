@@ -19,7 +19,8 @@ import java.util.UUID
 data class AuthenticatedUser(
     val id: UUID,
     val role: UserRole,
-    val mustChangePassword: Boolean
+    val mustChangePassword: Boolean,
+    val authVersion: Long
 )
 
 @Serializable
@@ -72,16 +73,24 @@ fun Application.configureJwtAuthentication() {
                     .getClaim("must_change_password")
                     .asBoolean()
 
+                val tokenAuthVersion = credential.payload
+                    .getClaim("auth_version")
+                    .asLong()
+
                 if (
                     user != null &&
                     user.isActive &&
-                    tokenPasswordState == user.mustChangePassword
+                    tokenPasswordState == user.mustChangePassword &&
+                    tokenAuthVersion != null &&
+                    tokenAuthVersion == user.authVersion
                 ) {
                     AuthenticatedUser(
                         id = user.id,
                         role = user.role,
                         mustChangePassword =
-                            user.mustChangePassword
+                            user.mustChangePassword,
+                        authVersion =
+                            user.authVersion
                     )
                 } else {
                     null

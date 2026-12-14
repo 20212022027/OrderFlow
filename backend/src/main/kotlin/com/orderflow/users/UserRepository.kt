@@ -21,7 +21,8 @@ data class UserRecord(
     val role: UserRole,
     val isActive: Boolean,
     val mustChangePassword: Boolean,
-    val profileImageUrl: String?
+    val profileImageUrl: String?,
+    val authVersion: Long
 )
 
 class UserRepository(
@@ -43,7 +44,8 @@ class UserRepository(
                 role,
                 is_active,
                 must_change_password,
-                profile_image_url
+                profile_image_url,
+                auth_version
             FROM users
             WHERE access_code = ?
         """.trimIndent()
@@ -79,7 +81,8 @@ class UserRepository(
                 role,
                 is_active,
                 must_change_password,
-                profile_image_url
+                profile_image_url,
+                auth_version
             FROM users
             WHERE id = ?
         """.trimIndent()
@@ -100,7 +103,25 @@ class UserRepository(
         }
     }
 
+    suspend fun recordSuccessfulLogin(user: UserRecord): Boolean = withContext(Dispatchers.IO) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement("""
+                UPDATE users SET last_login_at = GREATEST(last_login_at, clock_timestamp())
+                WHERE id = ? AND is_active = TRUE AND auth_version = ?
+                  AND password_hash = ? AND access_code = ? AND must_change_password = ?
+            """.trimIndent()).use { statement ->
+                statement.setObject(1, user.id)
+                statement.setLong(2, user.authVersion)
+                statement.setString(3, user.passwordHash)
+                statement.setString(4, user.accessCode)
+                statement.setBoolean(5, user.mustChangePassword)
+                statement.executeUpdate() == 1
+            }
+        }
+    }
+
     private fun mapUser(result: ResultSet): UserRecord {
+
         return UserRecord(
             id = result.getObject("id", UUID::class.java),
             firstName = result.getString("first_name"),
@@ -113,7 +134,9 @@ class UserRepository(
             mustChangePassword =
                 result.getBoolean("must_change_password"),
             profileImageUrl =
-                result.getString("profile_image_url")
+                result.getString("profile_image_url"),
+            authVersion =
+                result.getLong("auth_version")
         )
     }
 }

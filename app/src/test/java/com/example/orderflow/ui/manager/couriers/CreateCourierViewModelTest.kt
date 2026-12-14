@@ -1,6 +1,6 @@
 package com.example.orderflow.ui.manager.couriers
 
-import com.example.orderflow.domain.model.ApiResult
+import com.example.orderflow.domain.model.*
 import com.example.orderflow.domain.model.CourierInfo
 import com.example.orderflow.domain.model.CourierInput
 import com.example.orderflow.domain.model.CreatedCourier
@@ -19,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -172,7 +173,59 @@ class CreateCourierViewModelTest {
         assertEquals(CourierFilter.INACTIVE, viewModel.uiState.value.filter)
     }
 
+    @Test
+    fun manualCredentialsRequireMatchingConfirmationAndPreservePasswordWhitespace() = runTest {
+        val vm = CreateCourierViewModel(repository)
+        val password = "  test-password  "
+        vm.updateForm { input.copy(accessCode = "  ManualCode01  ", password = password) }
+        vm.updateConfirmation("different")
+        vm.createCourier()
+        advanceUntilIdle()
+        assertTrue(repository.createCalls.isEmpty())
+        assertNotNull(vm.uiState.value.errors.confirmation)
+        repository.createResult.complete(ApiResult.Success(createdCourier))
+        vm.updateConfirmation(password)
+        vm.createCourier()
+        advanceUntilIdle()
+        assertEquals(listOf(input.copy(accessCode = "ManualCode01", password = password)), repository.createCalls)
+        assertEquals("", vm.uiState.value.confirmation)
+        assertNull(vm.uiState.value.form.password)
+    }
+
+    @Test
+    fun invalidManualCredentialsDoNotReachRepository() = runTest {
+        val vm = CreateCourierViewModel(repository)
+        vm.updateForm { input.copy(accessCode = "invalid@code", password = "short") }
+        vm.updateConfirmation("short")
+        vm.createCourier()
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.errors.accessCode)
+        assertNotNull(vm.uiState.value.errors.password)
+        assertTrue(repository.createCalls.isEmpty())
+    }
+
+    @Test
+    fun generatedPasswordIsValidAndConfirmationIsFilled() = runTest {
+        val vm = CreateCourierViewModel(repository)
+        vm.generatePassword()
+        val state = vm.uiState.value
+        val password = requireNotNull(state.form.password)
+        assertTrue(CourierAccountPolicy.validPassword(password))
+        assertTrue(state.confirmation == password)
+        assertFalse(state.toString().contains(password))
+        vm.reset()
+        assertNull(vm.uiState.value.form.password)
+    }
+
     private class FakeCourierRepository : CourierRepository {
+        override suspend fun edit(id: String, input: CourierEditInput): ApiResult<Boolean> = error("Unexpected account operation")
+        override suspend fun reset(courier: CourierInfo, password: String?, reason: String?): ApiResult<CreatedCourier> = error("Unexpected account operation")
+        override suspend fun change(id: String, action: CourierAccountAction, reason: String?): ApiResult<Boolean> = error("Unexpected account operation")
+        override suspend fun activity(id: String, offset: Int): ApiResult<List<CourierActivity>> = error("Unexpected account operation")
+        override suspend fun photo(id: String): ApiResult<ByteArray> = error("Unexpected account operation")
+        override suspend fun uploadPhoto(id: String, bytes: ByteArray, mime: String): ApiResult<Boolean> = error("Unexpected account operation")
+        override suspend fun removePhoto(id: String): ApiResult<Boolean> = error("Unexpected account operation")
+
         val createCalls = mutableListOf<CourierInput>()
         val createResult = CompletableDeferred<ApiResult<CreatedCourier>>()
         var listResult = CompletableDeferred<ApiResult<List<CourierInfo>>>()

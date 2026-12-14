@@ -1,6 +1,6 @@
 package com.example.orderflow.ui.manager.couriers
 
-import com.example.orderflow.domain.model.ApiResult
+import com.example.orderflow.domain.model.*
 import com.example.orderflow.domain.model.CourierInfo
 import com.example.orderflow.domain.model.CourierInput
 import com.example.orderflow.domain.model.CreatedCourier
@@ -204,6 +204,14 @@ class CourierReadTest {
     }
 
     private class FakeCourierRepository : CourierRepository {
+        override suspend fun edit(id: String, input: CourierEditInput): ApiResult<Boolean> = error("Unexpected account operation")
+        override suspend fun reset(courier: CourierInfo, password: String?, reason: String?): ApiResult<CreatedCourier> = error("Unexpected account operation")
+        override suspend fun change(id: String, action: CourierAccountAction, reason: String?): ApiResult<Boolean> = error("Unexpected account operation")
+        override suspend fun activity(id: String, offset: Int): ApiResult<List<CourierActivity>> = error("Unexpected account operation")
+        override suspend fun photo(id: String): ApiResult<ByteArray> = error("Unexpected account operation")
+        override suspend fun uploadPhoto(id: String, bytes: ByteArray, mime: String): ApiResult<Boolean> = error("Unexpected account operation")
+        override suspend fun removePhoto(id: String): ApiResult<Boolean> = error("Unexpected account operation")
+
         var list: suspend () -> ApiResult<List<CourierInfo>> = { error("Unexpected list request") }
         var details: suspend (String) -> ApiResult<CourierInfo> = { error("Unexpected detail request") }
 

@@ -1,6 +1,7 @@
 package com.orderflow.orders
 
 
+import com.orderflow.users.lockActiveCourier
 import com.orderflow.notifications.NotificationType
 import com.orderflow.notifications.OrderNotificationService
 import com.orderflow.notifications.WalletNotificationService
@@ -16,12 +17,14 @@ class OrderStatusRepository(
 
     suspend fun acceptOrder(
         orderId: UUID,
-        courierId: UUID
+        courierId: UUID,
+        authVersion: Long
     ): Boolean {
 
         return changeStatusWithNotification(
             orderId = orderId,
             courierId = courierId,
+            authVersion = authVersion,
             type = NotificationType.ORDER_ACCEPTED
         )
     }
@@ -30,12 +33,14 @@ class OrderStatusRepository(
 
     suspend fun releaseOrder(
         orderId: UUID,
-        courierId: UUID
+        courierId: UUID,
+        authVersion: Long
     ): Boolean {
 
         return changeStatusWithNotification(
             orderId = orderId,
             courierId = courierId,
+            authVersion = authVersion,
             type = NotificationType.ORDER_RELEASED
         )
     }
@@ -43,7 +48,8 @@ class OrderStatusRepository(
 
     suspend fun startDelivery(
         orderId: UUID,
-        courierId: UUID
+        courierId: UUID,
+        authVersion: Long
     ): Boolean = withContext(Dispatchers.IO) {
 
         val sql = """
@@ -57,20 +63,30 @@ class OrderStatusRepository(
         """.trimIndent()
 
         dataSource.connection.use { connection ->
-            connection.prepareStatement(sql)
-                .use { statement ->
-
+            connection.autoCommit = false
+            try {
+                if (!connection.lockActiveCourier(courierId, authVersion)) {
+                    connection.rollback()
+                    return@withContext false
+                }
+                val updated = connection.prepareStatement(sql).use { statement ->
                     statement.setObject(1, orderId)
                     statement.setObject(2, courierId)
-
                     statement.executeUpdate() == 1
                 }
+                connection.commit()
+                updated
+            } catch (e: Exception) {
+                connection.rollback()
+                throw e
+            }
         }
     }
 
     suspend fun completeDelivery(
         orderId: UUID,
-        courierId: UUID
+        courierId: UUID,
+        authVersion: Long
     ): Boolean = withContext(Dispatchers.IO) {
 
         dataSource.connection.use { connection ->
@@ -78,6 +94,10 @@ class OrderStatusRepository(
             connection.autoCommit = false
 
             try {
+                if (!connection.lockActiveCourier(courierId, authVersion)) {
+                    connection.rollback()
+                    return@withContext false
+                }
 
                 // 1. Complete the order
 
@@ -219,6 +239,7 @@ class OrderStatusRepository(
     private suspend fun changeStatusWithNotification(
         orderId: UUID,
         courierId: UUID,
+        authVersion: Long,
         type: NotificationType
     ): Boolean = withContext(Dispatchers.IO) {
 
@@ -258,6 +279,10 @@ class OrderStatusRepository(
             connection.autoCommit = false
 
             try {
+                if (!connection.lockActiveCourier(courierId, authVersion)) {
+                    connection.rollback()
+                    return@withContext false
+                }
 
                 val updated =
                     connection.prepareStatement(sql)

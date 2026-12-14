@@ -758,3 +758,30 @@ This document describes the current OrderFlow backend implementation and provide
 It is not a complete machine-readable OpenAPI specification.
 
 For exact request validation and response schemas, refer to the backend route and data model definitions.
+
+## Courier account management extensions (Batch 01)
+
+Manager-only routes, using an active manager JWT after password change:
+
+| Method | Path | Body |
+|---|---|---|
+| POST | `/manager/couriers` | Existing fields; optional `accessCode`, `password`, `reason` |
+| PATCH | `/manager/couriers/{id}` | `firstName`, `lastName`, `phoneNumber`, `accessCode`; optional `reason` |
+| POST | `/manager/couriers/{id}/reset-password` | Optional `password`, `reason`; `{}` generates a password |
+| POST | `/manager/couriers/{id}/suspend` | `{"reason":"..."}` |
+| POST | `/manager/couriers/{id}/unsuspend` | `{}` or optional `reason` |
+| POST | `/manager/couriers/{id}/archive` | `{"reason":"..."}` |
+| POST | `/manager/couriers/{id}/restore` | `{}` or optional `reason` |
+| GET | `/manager/couriers/{id}/activity?limit=50&offset=0` | None |
+| PUT | `/manager/couriers/{id}/photo` | Raw JPEG or PNG bytes (not multipart), 2 MiB max |
+| DELETE | `/manager/couriers/{id}/photo` | None |
+
+Lifecycle and photo updates return `{"accountStatus":"ACTIVE","changed":true}` (status may also be SUSPENDED or ARCHIVED). Repeated state requests that already match the target are no-ops. Suspend and archive require a reason of 1–500 characters; other reasons are optional, maximum 500. Do not include credentials, banking information or other secrets in free-text reasons. Invalid input returns 400, unauthenticated 401, forbidden 403, missing courier 404, state/financial conflicts 409. Invalid photo type returns 415; oversize body 413. Archived accounts cannot be edited, reset or have photos changed until restored. Restore activates the same account; it does not reset its password or wallet. Archiving is blocked by accepted/in-progress orders, pending withdrawal requests, missing wallet or any outstanding/reserved balance. Suspended couriers must be unsuspended to finish courier-only actions; no orders or withdrawals are automatically cancelled.
+
+Courier list/detail retain the existing fields and add `accountStatus`, `createdAt`, `lastLoginAt` (nullable), and `archivedAt` (nullable). Last login records successful credential verification, including temporary-password sign-in; rejected logins do not update it. Historical activity begins with V013 and contains manager ID, action, changed field names or status transition, optional reason and timestamp, not password/hash/access-code values or photo bytes. No activity is invented for older actions. All manager mutations and audit inserts are atomic. Activity is paginated (limit 1–100, default 50; offset >= 0).
+
+`GET /couriers/{id}/photo` returns normalized PNG bytes only to an authenticated manager or the same courier (after required password change). `profileImageUrl` is a relative authenticated endpoint for newly uploaded photos. The client must resolve the path against its API base URL and send a bearer token; do not treat the endpoint as a public image link. JPEG/PNG input dimensions are limited to 2048 pixels per side, normalized to <=512 pixels per side, metadata removed. Storage is PostgreSQL BYTEA, included in database backups.
+
+Order responses include `courierFirstName` and `courierLastName` snapshots when assigned. At V014, existing assigned rows are backfilled with the current names; their actual names at acceptance cannot be reconstructed. New assignments capture the name at acceptance. Release clears current assignment snapshots, re-acceptance creates new snapshots; delivery and cancellation preserve them. Order/withdrawal creation and courier order actions lock the account row and recheck session version in the transaction. Other requests already executing at the time of revocation are not automatically cancelled.
+
+JWTs without `auth_version` must be replaced by a new login after deployment. Successful password changes/resets, access-code changes and account lifecycle changes increment the version; prior JWTs cannot become valid again. No new cash settlement API is introduced.

@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.sql.ResultSet
+import java.time.OffsetDateTime
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -17,7 +18,11 @@ data class CourierResponse(
     val role: String,
     val isActive: Boolean,
     val mustChangePassword: Boolean,
-    val profileImageUrl: String?
+    val profileImageUrl: String?,
+    val accountStatus: String,
+    val createdAt: String,
+    val lastLoginAt: String?,
+    val archivedAt: String?
 )
 
 class CourierReadRepository(
@@ -38,7 +43,8 @@ class CourierReadRepository(
                     role,
                     is_active,
                     must_change_password,
-                    profile_image_url
+                    profile_image_url,
+                    account_status, created_at, last_login_at, archived_at
                 FROM users
                 WHERE role = 'COURIER'
                 ORDER BY
@@ -78,7 +84,8 @@ class CourierReadRepository(
                     role,
                     is_active,
                     must_change_password,
-                    profile_image_url
+                    profile_image_url,
+                    account_status, created_at, last_login_at, archived_at
                 FROM users
                 WHERE id = ?
                   AND role = 'COURIER'
@@ -138,7 +145,11 @@ class CourierReadRepository(
                 result.getBoolean("must_change_password"),
 
             profileImageUrl =
-                result.getString("profile_image_url")
+                result.getString("profile_image_url"),
+            accountStatus = result.getString("account_status"),
+            createdAt = result.getObject("created_at", OffsetDateTime::class.java).toString(),
+            lastLoginAt = result.getObject("last_login_at", OffsetDateTime::class.java)?.toString(),
+            archivedAt = result.getObject("archived_at", OffsetDateTime::class.java)?.toString()
         )
     }
 }

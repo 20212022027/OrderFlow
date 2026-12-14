@@ -13,10 +13,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.orderflow.OrderFlowApplication
 import com.example.orderflow.domain.model.CourierInfo
+import com.example.orderflow.domain.model.CourierAccountStatus
 import com.example.orderflow.ui.components.*
 import com.example.orderflow.ui.theme.OrderFlowSpacing
 
@@ -47,6 +51,15 @@ fun CourierDetailsScreen(
     val state by
     viewModel.uiState.collectAsStateWithLifecycle()
 
+    val account by viewModel.accountState.collectAsStateWithLifecycle()
+    val canLeave = !account.busy && account.credentials == null
+    fun leave() {
+        if (canLeave) {
+            viewModel.clearAccountState()
+            onBack()
+        }
+    }
+
     LaunchedEffect(viewModel, courierId) {
 
         viewModel.loadCourier(courierId)
@@ -54,7 +67,23 @@ fun CourierDetailsScreen(
 
     BackHandler {
 
-        onBack()
+        leave()
+    }
+
+    if (account.busy && state.requestedId == courierId) {
+        Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false,
+            dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+            Surface(shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text("Please wait while the request completes.")
+                }
+            }
+        }
+    }
+    account.credentials?.takeIf { state.requestedId == courierId }?.let { credentials ->
+        CourierCredentialsScreen(courier = credentials, onDone = viewModel::dismissResetCredentials, isReset = true)
     }
 
     val isCurrentCourier =
@@ -84,7 +113,8 @@ fun CourierDetailsScreen(
         ) {
 
             TextButton(
-                onClick = onBack
+                onClick = ::leave,
+                enabled = canLeave
             ) {
 
                 Text("Back")
@@ -105,7 +135,7 @@ fun CourierDetailsScreen(
                 onClick = viewModel::refresh,
 
                 enabled =
-                    isCurrentCourier && !state.isLoading
+                    isCurrentCourier && !state.isLoading && !account.busy
 
             ) {
 
@@ -163,7 +193,8 @@ fun CourierDetailsScreen(
 
                     text = "Back to Couriers",
 
-                    onClick = onBack
+                    onClick = ::leave,
+                    enabled = canLeave
                 )
 
             } else {
@@ -172,17 +203,15 @@ fun CourierDetailsScreen(
 
                     if (courier.id == courierId) {
 
-                        CourierProfileCard(
-                            courier = courier
-                        )
+                        CourierProfileCard(courier = courier, viewModel = viewModel, revision = account.revision)
 
                         CourierPersonalInformationCard(
                             courier = courier
                         )
 
-                        CourierAccountInformationCard(
-                            courier = courier
-                        )
+                        CourierAccountInformationCard(courier = courier)
+                        CourierAccountActions(courier = courier, viewModel = viewModel, account = account,
+                            enabled = !state.isLoading && state.errorMessage == null)
                     }
                 }
             }
@@ -192,7 +221,9 @@ fun CourierDetailsScreen(
 
 @Composable
 private fun CourierProfileCard(
-    courier: CourierInfo
+    courier: CourierInfo,
+    viewModel: CourierDetailsViewModel,
+    revision: Int
 ) {
 
     OrderFlowCard {
@@ -228,18 +259,7 @@ private fun CourierProfileCard(
 
                 ) {
 
-                    Icon(
-
-                        imageVector = Icons.Default.Person,
-
-                        contentDescription = null,
-
-                        modifier = Modifier.size(48.dp),
-
-                        tint =
-                            MaterialTheme.colorScheme
-                                .onPrimaryContainer
-                    )
+                    CourierProfileImage(courier, viewModel, revision)
                 }
             }
 
@@ -263,7 +283,7 @@ private fun CourierProfileCard(
             )
 
             CourierStatusLabel(
-                isActive = courier.isActive
+                accountStatus = courier.accountStatus
             )
         }
     }
@@ -344,11 +364,7 @@ private fun CourierAccountInformationCard(
 
             label = "Account Status",
 
-            value = if (courier.isActive) {
-                "Active"
-            } else {
-                "Inactive"
-            }
+            value = courier.accountStatus.name
         )
 
         CourierInformationField(
@@ -377,6 +393,9 @@ private fun CourierAccountInformationCard(
             )
         }
 
+        CourierInformationField("Created At", courier.createdAt ?: "Unknown")
+        CourierInformationField("Last Login", courier.lastLoginAt ?: "No recorded login")
+        if (courier.archivedAt != null) CourierInformationField("Archived At", courier.archivedAt)
         HorizontalDivider()
 
         CourierInformationField(

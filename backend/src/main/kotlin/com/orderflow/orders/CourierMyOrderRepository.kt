@@ -90,6 +90,8 @@ class CourierMyOrderRepository(
                     o.courier_reward,
                     o.manager_id,
                     o.courier_id,
+                    o.courier_first_name,
+                    o.courier_last_name,
                     o.status,
                     o.notes,
                     o.created_at,
@@ -196,6 +198,8 @@ class CourierMyOrderRepository(
                                         UUID::class.java
                                     ),
 
+                                    courierFirstName = result.getString("courier_first_name"),
+                                    courierLastName = result.getString("courier_last_name"),
                                     courierId = result.getObject(
                                         "courier_id",
                                         UUID::class.java

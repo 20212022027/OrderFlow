@@ -8,7 +8,7 @@ import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource
 
-data class CreatedCourier(
+class CreatedCourier(
     val id: UUID,
     val accessCode: String,
     val temporaryPassword: String
@@ -21,7 +21,9 @@ class CourierRepository(
     private val random = SecureRandom()
 
     private fun generateRandomValue(size: Int): String {
+
         val bytes = ByteArray(size)
+
         random.nextBytes(bytes)
 
         return Base64.getUrlEncoder()
@@ -32,13 +34,33 @@ class CourierRepository(
     suspend fun createCourier(
         firstName: String,
         lastName: String,
-        phoneNumber: String
+        phoneNumber: String,
+        managerId: UUID,
+        reason: String? = null,
+        customAccessCode: String? = null,
+        customPassword: String? = null
     ): CreatedCourier? {
 
-        val accessCode = generateRandomValue(9)
-        val temporaryPassword = generateRandomValue(18)
+        val accessCode =
+            customAccessCode ?: generateRandomValue(9)
+
+        val temporaryPassword =
+            customPassword ?: generateRandomValue(18)
+
+        require(
+            CourierCredentialsPolicy.isValidAccessCode(accessCode)
+        ) {
+            "Invalid access code"
+        }
+
+        require(
+            CourierCredentialsPolicy.isValidPassword(temporaryPassword)
+        ) {
+            "Invalid password"
+        }
 
         val passwordHash = withContext(Dispatchers.Default) {
+
             PasswordHasher.hash(temporaryPassword)
         }
 
@@ -49,6 +71,7 @@ class CourierRepository(
                 connection.autoCommit = false
 
                 try {
+
                     val sql = """
                         INSERT INTO users (
                             first_name,
@@ -60,7 +83,10 @@ class CourierRepository(
                             is_active,
                             must_change_password
                         )
-                        VALUES (?, ?, ?, ?, ?, 'COURIER', TRUE, TRUE)
+                        VALUES (
+                            ?, ?, ?, ?, ?,
+                            'COURIER', TRUE, TRUE
+                        )
                         ON CONFLICT (access_code) DO NOTHING
                         RETURNING id
                     """.trimIndent()
@@ -76,12 +102,16 @@ class CourierRepository(
                             statement.setString(5, passwordHash)
 
                             statement.executeQuery().use { result ->
+
                                 if (result.next()) {
+
                                     result.getObject(
                                         "id",
                                         UUID::class.java
                                     )
+
                                 } else {
+
                                     null
                                 }
                             }
@@ -90,18 +120,28 @@ class CourierRepository(
                     if (courierId == null) {
 
                         connection.rollback()
+
                         null
 
                     } else {
 
                         connection.prepareStatement(
-                            "INSERT INTO wallets (courier_id) VALUES (?)"
+                            """
+                            INSERT INTO wallets (courier_id)
+                            VALUES (?)
+                            """.trimIndent()
                         ).use { statement ->
 
                             statement.setObject(1, courierId)
-                            statement.executeUpdate()
+
+                            check(
+                                statement.executeUpdate() == 1
+                            ) {
+                                "Courier wallet creation failed"
+                            }
                         }
 
+                        connection.recordCourierActivity(courierId, managerId, "CREATED", reason = reason)
                         connection.commit()
 
                         CreatedCourier(
@@ -112,7 +152,9 @@ class CourierRepository(
                     }
 
                 } catch (e: Exception) {
+
                     connection.rollback()
+
                     throw e
                 }
             }

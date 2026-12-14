@@ -149,6 +149,7 @@ fun Application.configureWithdrawalRoutes() {
 
                 val result = repository.createWithdrawal(
                     courierId = courier.id,
+                    authVersion = courier.authVersion,
                     amount = request.amount,
                     method = method,
                     transferDetails =
@@ -181,6 +182,10 @@ fun Application.configureWithdrawalRoutes() {
                                     result.reservedBalance
                             )
                         )
+                    }
+
+                    WithdrawalResult.AccountUnavailable -> {
+                        call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Invalid or expired token"))
                     }
 
                     WithdrawalResult.WalletNotFound -> {

@@ -39,7 +39,9 @@ data class OrderRecord(
     val status: String,
     val notes: String,
     val createdAt: OffsetDateTime,
-    val scheduledDeliveryAt: OffsetDateTime?
+    val scheduledDeliveryAt: OffsetDateTime?,
+    val courierFirstName: String? = null,
+    val courierLastName: String? = null
 ) {
     val totalAmount: Long
         get() = items.fold(0L) { total, item ->

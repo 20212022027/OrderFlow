@@ -64,7 +64,9 @@ data class OrderResponse(
     val status: String,
     val notes: String,
     val createdAt: String,
-    val scheduledDeliveryAt: String?
+    val scheduledDeliveryAt: String?,
+    val courierFirstName: String? = null,
+    val courierLastName: String? = null
 )
 
 fun OrderRecord.toResponse(): OrderResponse {
@@ -92,7 +94,9 @@ fun OrderRecord.toResponse(): OrderResponse {
         notes = notes,
         createdAt = createdAt.toString(),
         scheduledDeliveryAt =
-            scheduledDeliveryAt?.toString()
+            scheduledDeliveryAt?.toString(),
+        courierFirstName = courierFirstName,
+        courierLastName = courierLastName
     )
 }
 

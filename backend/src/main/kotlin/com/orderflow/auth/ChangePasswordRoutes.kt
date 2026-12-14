@@ -50,7 +50,11 @@ fun Application.configureChangePasswordRoutes() {
 
                 val user = repository.findById(principal.id)
 
-                if (user == null || !user.isActive) {
+                if (
+                    user == null ||
+                    !user.isActive ||
+                    user.authVersion != principal.authVersion
+                ) {
                     call.respond(
                         HttpStatusCode.Unauthorized,
                         ErrorResponse("Authentication required")
@@ -132,11 +136,13 @@ fun Application.configureChangePasswordRoutes() {
                         UPDATE users
                         SET password_hash = ?,
                             must_change_password = FALSE,
+                            auth_version = auth_version + 1,
                             updated_at = NOW()
                         WHERE id = ?
                           AND password_hash = ?
                           AND is_active = TRUE
                           AND must_change_password = TRUE
+                          AND auth_version = ?
                     """.trimIndent()
 
                     dataSource.connection.use { connection ->
@@ -145,6 +151,7 @@ fun Application.configureChangePasswordRoutes() {
                             statement.setString(1, newHash)
                             statement.setObject(2, user.id)
                             statement.setString(3, user.passwordHash)
+                            statement.setLong(4, principal.authVersion)
 
                             statement.executeUpdate() == 1
                         }

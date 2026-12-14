@@ -23,6 +23,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import com.example.orderflow.domain.model.CourierAccountPolicy
+import com.example.orderflow.ui.components.OrderFlowPasswordField
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.orderflow.domain.model.CourierInput
 import com.example.orderflow.ui.components.OrderFlowCard
@@ -53,7 +56,7 @@ internal fun CreateCourierScreen(
         val current = viewModel.uiState.value
         if (current.isSaving || current.createdCourier != null) return
 
-        if (current.requiresListCheck || current.form == CourierInput("", "", "")) {
+        if (current.requiresListCheck || (current.form == CourierInput("", "", "") && current.confirmation.isEmpty())) {
             closeForm()
         } else {
             showDiscardDialog = true
@@ -72,7 +75,8 @@ internal fun CreateCourierScreen(
         onDismissRequest = ::requestBack,
         properties = DialogProperties(
             dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            securePolicy = SecureFlagPolicy.SecureOn
         )
     ) {
         Surface(
@@ -118,6 +122,20 @@ internal fun CreateCourierScreen(
                         errorMessage = state.errors.phoneNumber,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                     )
+                }
+
+                OrderFlowCard {
+                    Text("Credentials (leave empty to generate automatically)")
+                    OrderFlowTextField(value = state.form.accessCode.orEmpty(),
+                        onValueChange = { value -> viewModel.updateForm { it.copy(accessCode = value.ifEmpty { null }) } },
+                        label = "Access Code", enabled = state.canSave, errorMessage = state.errors.accessCode)
+                    TextButton(enabled = state.canSave, onClick = { viewModel.updateForm { it.copy(accessCode = CourierAccountPolicy.generate(9)) } }) { Text("Generate Access Code") }
+                    OrderFlowPasswordField(value = state.form.password.orEmpty(),
+                        onValueChange = { value -> viewModel.updateForm { it.copy(password = value.ifEmpty { null }) } },
+                        enabled = state.canSave, errorMessage = state.errors.password)
+                    OrderFlowPasswordField(value = state.confirmation, onValueChange = viewModel::updateConfirmation,
+                        label = "Confirm Password", enabled = state.canSave, errorMessage = state.errors.confirmation)
+                    TextButton(enabled = state.canSave, onClick = viewModel::generatePassword) { Text("Generate Password") }
                 }
 
                 state.errorMessage?.let { message ->

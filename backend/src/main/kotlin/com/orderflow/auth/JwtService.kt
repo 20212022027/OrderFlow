@@ -12,6 +12,7 @@ class JwtService(secret: ByteArray) {
 
     private val issuer = "orderflow-backend"
     private val audience = "orderflow-app"
+
     private val algorithm = Algorithm.HMAC256(secret)
 
     val expiresInSeconds = 3600L
@@ -20,12 +21,18 @@ class JwtService(secret: ByteArray) {
         .withIssuer(issuer)
         .withAudience(audience)
         .withClaimPresence("exp")
+        .withClaimPresence("auth_version")
         .build()
 
     fun createToken(
         userId: UUID,
-        mustChangePassword: Boolean
+        mustChangePassword: Boolean,
+        authVersion: Long
     ): String {
+
+        require(authVersion >= 0) {
+            "Invalid auth version"
+        }
 
         val now = System.currentTimeMillis()
 
@@ -36,6 +43,10 @@ class JwtService(secret: ByteArray) {
             .withClaim(
                 "must_change_password",
                 mustChangePassword
+            )
+            .withClaim(
+                "auth_version",
+                authVersion
             )
             .withIssuedAt(Date(now))
             .withExpiresAt(

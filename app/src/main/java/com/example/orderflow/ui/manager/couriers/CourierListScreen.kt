@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.orderflow.OrderFlowApplication
 import com.example.orderflow.domain.model.CourierInfo
+import com.example.orderflow.domain.model.CourierAccountStatus
 import com.example.orderflow.ui.components.*
 import com.example.orderflow.ui.theme.OrderFlowSpacing
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -139,7 +140,8 @@ fun CourierListScreen() {
                 CourierStatisticsCard(
                     totalCount = state.totalCount,
                     activeCount = state.activeCount,
-                    inactiveCount = state.inactiveCount
+                    suspendedCount = state.suspendedCount,
+                    archivedCount = state.archivedCount
                 )
             }
         }
@@ -354,7 +356,8 @@ private fun CourierStatisticsCard(
 
     activeCount: Int,
 
-    inactiveCount: Int
+    suspendedCount: Int,
+    archivedCount: Int
 
 ) {
 
@@ -382,10 +385,11 @@ private fun CourierStatisticsCard(
             )
 
             CourierStatisticItem(
-                title = "Inactive",
-                count = inactiveCount,
+                title = "Suspended",
+                count = suspendedCount,
                 modifier = Modifier.weight(1f)
             )
+            CourierStatisticItem(title = "Archived", count = archivedCount, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -454,7 +458,7 @@ private fun CourierFilterRow(
 
     ) {
 
-        CourierFilter.entries.forEach { filter ->
+        CourierFilter.entries.filter { it != CourierFilter.INACTIVE }.forEach { filter ->
 
             FilterChip(
 
@@ -555,7 +559,7 @@ private fun CourierListCard(
                 )
 
                 CourierStatusLabel(
-                    isActive = courier.isActive
+                    accountStatus = courier.accountStatus
                 )
 
                 if (courier.mustChangePassword) {
@@ -587,14 +591,14 @@ private fun CourierListCard(
 
 @Composable
 internal fun CourierStatusLabel(
-    isActive: Boolean
+    accountStatus: CourierAccountStatus
 ) {
 
     Surface(
 
         shape = MaterialTheme.shapes.small,
 
-        color = if (isActive) {
+        color = if (accountStatus == CourierAccountStatus.ACTIVE) {
 
             MaterialTheme.colorScheme.primaryContainer
 
@@ -607,13 +611,9 @@ internal fun CourierStatusLabel(
 
         Text(
 
-            text = if (isActive) {
-                "Active"
-            } else {
-                "Inactive"
-            },
+            text = accountStatus.name.lowercase().replaceFirstChar { it.uppercase() },
 
-            color = if (isActive) {
+            color = if (accountStatus == CourierAccountStatus.ACTIVE) {
 
                 MaterialTheme.colorScheme.onPrimaryContainer
 

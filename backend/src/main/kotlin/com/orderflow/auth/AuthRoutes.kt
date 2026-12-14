@@ -113,7 +113,8 @@ fun Application.configureAuthRoutes() {
             if (
                 user == null ||
                 !validPassword ||
-                !user.isActive
+                !user.isActive ||
+                !repository.recordSuccessfulLogin(user)
             ) {
                 call.application.log.warn("Login rejected")
 
@@ -139,8 +140,9 @@ fun Application.configureAuthRoutes() {
                         user.mustChangePassword,
                     accessToken =
                         jwtService.createToken(
-                            user.id,
-                            user.mustChangePassword
+                            userId = user.id,
+                            mustChangePassword = user.mustChangePassword,
+                            authVersion = user.authVersion
                         ),
                     expiresIn =
                         jwtService.expiresInSeconds

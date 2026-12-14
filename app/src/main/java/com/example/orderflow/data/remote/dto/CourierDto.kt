@@ -7,9 +7,10 @@ import com.example.orderflow.domain.model.CourierInput
 import com.example.orderflow.domain.model.CreatedCourier
 import com.example.orderflow.domain.model.UserRole
 import com.example.orderflow.domain.model.CourierInfo
+import com.example.orderflow.domain.model.CourierAccountStatus
 
 @Keep
-data class CreateCourierRequestDto(
+class CreateCourierRequestDto(
 
     @SerializedName("firstName")
     val firstName: String,
@@ -18,7 +19,9 @@ data class CreateCourierRequestDto(
     val lastName: String,
 
     @SerializedName("phoneNumber")
-    val phoneNumber: String
+    val phoneNumber: String,
+    @SerializedName("accessCode") val accessCode: String? = null,
+    @SerializedName("password") val password: String? = null
 )
 
 @Keep
@@ -51,7 +54,9 @@ fun CourierInput.toRequestDto(): CreateCourierRequestDto {
     return CreateCourierRequestDto(
         firstName = firstName.trim(),
         lastName = lastName.trim(),
-        phoneNumber = phoneNumber.trim()
+        phoneNumber = phoneNumber.trim(),
+        accessCode = accessCode?.trim(),
+        password = password
     )
 }
 
@@ -104,7 +109,11 @@ data class CourierResponseDto(
     val mustChangePassword: Boolean?,
 
     @SerializedName("profileImageUrl")
-    val profileImageUrl: String?
+    val profileImageUrl: String?,
+    @SerializedName("accountStatus") val accountStatus: String? = null,
+    @SerializedName("createdAt") val createdAt: String? = null,
+    @SerializedName("lastLoginAt") val lastLoginAt: String? = null,
+    @SerializedName("archivedAt") val archivedAt: String? = null
 )
 
 fun CourierResponseDto.toDomain(): CourierInfo {
@@ -134,6 +143,12 @@ fun CourierResponseDto.toDomain(): CourierInfo {
         mustChangePassword =
             requireNotNull(mustChangePassword),
 
-        profileImageUrl = profileImageUrl
+        profileImageUrl = profileImageUrl,
+        accountStatus = CourierAccountStatus.valueOf(requireNotNull(accountStatus)).also {
+            require((it == CourierAccountStatus.ACTIVE) == isActive)
+        },
+        createdAt = requireNotNull(createdAt),
+        lastLoginAt = lastLoginAt,
+        archivedAt = archivedAt
     )
 }

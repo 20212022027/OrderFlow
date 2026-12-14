@@ -1,13 +1,16 @@
 package com.example.orderflow.ui.manager.couriers
 
 import com.example.orderflow.domain.model.CourierInfo
+import com.example.orderflow.domain.model.CourierAccountStatus
 
 enum class CourierFilter(
     val title: String
 ) {
     ALL("All"),
     ACTIVE("Active"),
-    INACTIVE("Inactive")
+    INACTIVE("Inactive"),
+    SUSPENDED("Suspended"),
+    ARCHIVED("Archived")
 }
 
 enum class CourierCreationResult {
@@ -50,6 +53,9 @@ data class CourierListUiState(
             !it.isActive
         }
 
+    val suspendedCount: Int get() = couriers.count { it.accountStatus == CourierAccountStatus.SUSPENDED }
+    val archivedCount: Int get() = couriers.count { it.accountStatus == CourierAccountStatus.ARCHIVED }
+
     val filteredCouriers: List<CourierInfo>
         get() {
 
@@ -68,6 +74,8 @@ data class CourierListUiState(
 
                         CourierFilter.INACTIVE ->
                             !courier.isActive
+                        CourierFilter.SUSPENDED -> courier.accountStatus == CourierAccountStatus.SUSPENDED
+                        CourierFilter.ARCHIVED -> courier.accountStatus == CourierAccountStatus.ARCHIVED
                     }
                 }
 
