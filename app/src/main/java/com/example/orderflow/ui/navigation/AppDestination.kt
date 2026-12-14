@@ -40,6 +40,13 @@ enum class AppDestination(
         Icons.Default.Person
     ),
 
+    MANAGER_WALLETS(
+        "manager_wallets",
+        "Courier Wallets",
+        "Wallets",
+        Icons.Default.AccountBox
+    ),
+
     MANAGER_WITHDRAWALS(
         "manager_withdrawals",
         "Withdrawal Requests",

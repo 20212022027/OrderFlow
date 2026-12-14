@@ -36,6 +36,7 @@ object RoleNavigation {
 
             UserRole.MANAGER -> listOf(
                 AppDestination.COURIERS,
+                AppDestination.MANAGER_WALLETS,
                 AppDestination.MANAGER_WITHDRAWALS,
                 AppDestination.NOTIFICATIONS,
                 AppDestination.PROFILE

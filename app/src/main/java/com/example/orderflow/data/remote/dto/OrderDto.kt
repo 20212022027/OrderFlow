@@ -71,7 +71,13 @@ data class OrderDto(
     val createdAt: String?,
 
     @SerializedName("scheduledDeliveryAt")
-    val scheduledDeliveryAt: String?
+    val scheduledDeliveryAt: String?,
+
+    @SerializedName("courierFirstName")
+    val courierFirstName: String? = null,
+
+    @SerializedName("courierLastName")
+    val courierLastName: String? = null
 )
 
 @Keep
@@ -144,6 +150,8 @@ fun OrderDto.toDomain(): OrderDetails {
             OffsetDateTime.parse(it)
                 .toInstant()
                 .toEpochMilli()
-        }
+        },
+        courierFirstName = courierFirstName,
+        courierLastName = courierLastName
     )
 }

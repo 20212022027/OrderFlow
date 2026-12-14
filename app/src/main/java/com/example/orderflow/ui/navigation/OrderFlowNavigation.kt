@@ -19,6 +19,9 @@ import com.example.orderflow.domain.model.UserRole
 import com.example.orderflow.ui.manager.dashboard.ManagerDashboardScreen
 import com.example.orderflow.ui.manager.products.ProductListScreen
 import com.example.orderflow.ui.manager.couriers.CourierListScreen
+import com.example.orderflow.ui.manager.operations.ManagerOrdersScreen
+import com.example.orderflow.ui.manager.operations.ManagerWalletsScreen
+import com.example.orderflow.ui.manager.operations.ManagerWithdrawalsScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,6 +33,7 @@ fun OrderFlowNavigation(
 ) {
 
     val navController = rememberNavController()
+    var operationsBusy by remember { mutableStateOf(false) }
 
     val bottomDestinations =
         RoleNavigation.bottomDestinations(session.role)
@@ -78,7 +82,7 @@ fun OrderFlowNavigation(
                             onClick = {
                                 navController.popBackStack()
                             },
-                            enabled = !isLoading
+                            enabled = !isLoading && !operationsBusy
                         ) {
 
                             Text("Back")
@@ -114,7 +118,7 @@ fun OrderFlowNavigation(
 
                         selected = selected,
 
-                        enabled = !isLoading,
+                        enabled = !isLoading && !operationsBusy,
 
                         onClick = {
 
@@ -291,6 +295,21 @@ fun OrderFlowNavigation(
                                         session = session
                                     )
                                 }
+                            }
+
+                            AppDestination.MANAGER_ORDERS -> {
+                                if (session.role == UserRole.MANAGER) ManagerOrdersScreen { operationsBusy = it }
+                                else NavigationPlaceholder(destination, session)
+                            }
+
+                            AppDestination.MANAGER_WALLETS -> {
+                                if (session.role == UserRole.MANAGER) ManagerWalletsScreen(session.userId) { operationsBusy = it }
+                                else NavigationPlaceholder(destination, session)
+                            }
+
+                            AppDestination.MANAGER_WITHDRAWALS -> {
+                                if (session.role == UserRole.MANAGER) ManagerWithdrawalsScreen(session.userId, onBusyChanged = { operationsBusy = it })
+                                else NavigationPlaceholder(destination, session)
                             }
 
                             AppDestination.MORE -> {
