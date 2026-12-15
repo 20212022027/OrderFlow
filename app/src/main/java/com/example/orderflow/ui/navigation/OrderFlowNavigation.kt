@@ -6,6 +6,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import com.example.orderflow.OrderFlowApplication
+import com.example.orderflow.domain.model.ApiResult
+import com.example.orderflow.domain.model.ProfileRules
+import com.example.orderflow.ui.profile.ProfileScreen
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,6 +45,22 @@ fun OrderFlowNavigation(
     val navController = rememberNavController()
     var operationsBusy by remember { mutableStateOf(false) }
     var requestedManagerOrder by remember(session.userId) { mutableStateOf<String?>(null) }
+    var requestedCourierOrder by remember(session.userId) { mutableStateOf<String?>(null) }
+    var unreadCount by remember(session.userId) { mutableStateOf<Long?>(null) }
+    var countRevision by remember(session.userId) { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val notificationsRepo = (LocalContext.current.applicationContext as OrderFlowApplication).container.notificationsRepository
+    LaunchedEffect(session.userId, lifecycle, countRevision) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                unreadCount = when (val result = notificationsRepo.count()) {
+                    is ApiResult.Success -> result.data
+                    is ApiResult.Failure -> null
+                }
+                delay(15_000)
+            }
+        }
+    }
 
     val bottomDestinations =
         RoleNavigation.bottomDestinations(session.role)
@@ -93,7 +118,11 @@ fun OrderFlowNavigation(
                 },
 
                 actions = {
-                    if (currentDestination != AppDestination.NOTIFICATIONS) IconButton(onClick = { navController.navigate(AppDestination.NOTIFICATIONS.route) { launchSingleTop = true } }, enabled = !operationsBusy && !isLoading) { Icon(AppDestination.NOTIFICATIONS.icon, contentDescription = "Notifications") }
+                    if (currentDestination != AppDestination.NOTIFICATIONS) IconButton(onClick = { navController.navigate(AppDestination.NOTIFICATIONS.route) { launchSingleTop = true } }, enabled = !operationsBusy && !isLoading) {
+                        BadgedBox(badge = { ProfileRules.badgeLabel(unreadCount)?.let { Badge { Text(it) } } }) {
+                            Icon(AppDestination.NOTIFICATIONS.icon, contentDescription = unreadCount?.let { "Notifications, $it unread" } ?: "Notifications")
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor =
@@ -322,24 +351,32 @@ fun OrderFlowNavigation(
                             }
 
                             AppDestination.AVAILABLE_ORDERS -> CourierOrdersScreen(session.userId, true) { operationsBusy = it }
-                            AppDestination.COURIER_ORDERS -> CourierOrdersScreen(session.userId, false) { operationsBusy = it }
+                            AppDestination.COURIER_ORDERS -> CourierOrdersScreen(session.userId, false, initialOrderId = requestedCourierOrder, onInitialOrderConsumed = { requestedCourierOrder = null }) { operationsBusy = it }
                             AppDestination.WALLET -> CourierWalletScreen(session.userId) {
                                 navController.navigate(AppDestination.MORE.route) { popUpTo(navController.graph.findStartDestination().id); launchSingleTop = true }
                                 navController.navigate(AppDestination.COURIER_WITHDRAWALS.route) { launchSingleTop = true }
                             }
                             AppDestination.COURIER_WITHDRAWALS -> CourierWithdrawalsScreen(session.userId) { operationsBusy = it }
 
-                            AppDestination.NOTIFICATIONS -> NotificationsScreen(session.userId, onOrder = if (session.role == UserRole.MANAGER) ({ id: String ->
-                                requestedManagerOrder = id
-                                navController.navigate(AppDestination.MANAGER_ORDERS.route) { popUpTo(navController.graph.findStartDestination().id); launchSingleTop = true }
+                            AppDestination.NOTIFICATIONS -> NotificationsScreen(session.userId, onOrder = { id ->
+                                val target = if (session.role == UserRole.MANAGER) {
+                                    requestedManagerOrder = id; AppDestination.MANAGER_ORDERS
+                                } else {
+                                    requestedCourierOrder = id; AppDestination.COURIER_ORDERS
+                                }
+                                navController.navigate(target.route) { popUpTo(navController.graph.findStartDestination().id); launchSingleTop = true }
+                            }, unreadCount = unreadCount, onReadChanged = { countRevision++ }, onAvailable = if (session.role == UserRole.COURIER) ({
+                                navController.navigate(AppDestination.AVAILABLE_ORDERS.route) { popUpTo(navController.graph.findStartDestination().id); launchSingleTop = true }
                             }) else null)
+
+                            AppDestination.PROFILE -> ProfileScreen(session, onLogout) { operationsBusy = it }
 
                             AppDestination.MORE -> {
 
                                 MoreScreen(
                                     session = session,
                                     destinations =
-                                        moreDestinations.filterNot { it == AppDestination.PROFILE },
+                                        moreDestinations,
                                     isLoading = isLoading,
                                     onNavigate = { page ->
 

@@ -2,6 +2,7 @@ package com.example.orderflow.data.remote.network
 
 import com.example.orderflow.data.remote.api.ManagerFinanceApi
 import com.example.orderflow.data.remote.api.NotificationsApi
+import com.example.orderflow.data.remote.api.ProfileApi
 import com.example.orderflow.data.remote.api.ManagerOrderApi
 import com.example.orderflow.data.remote.api.CourierApi
 import com.example.orderflow.data.remote.api.CourierOperationsApi
@@ -106,6 +107,8 @@ object ApiClient {
 
     val courierApi: CourierApi by lazy { courierRetrofit.create(CourierApi::class.java) }
     val courierOperationsApi: CourierOperationsApi by lazy { courierRetrofit.create(CourierOperationsApi::class.java) }
+
+    val profileApi: ProfileApi by lazy { courierRetrofit.create(ProfileApi::class.java) }
 
     val notificationsApi: NotificationsApi by lazy { courierRetrofit.create(NotificationsApi::class.java) }
 

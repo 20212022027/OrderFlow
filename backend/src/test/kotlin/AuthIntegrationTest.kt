@@ -4,12 +4,15 @@ import com.orderflow.auth.ChangePasswordRequest
 import com.orderflow.auth.LoginRequest
 import com.orderflow.auth.LoginResponse
 import com.orderflow.auth.PasswordHasher
+import com.orderflow.auth.ProfileResponse
 import com.orderflow.users.CreateCourierRequest
 import com.orderflow.users.CreateCourierResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.delete
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -20,6 +23,9 @@ import io.ktor.server.config.ApplicationConfig
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import java.sql.DriverManager
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -196,6 +202,10 @@ class AuthIntegrationTest {
                     ).status
                 )
 
+                assertEquals(HttpStatusCode.Forbidden, client.getWithToken("/auth/profile", oldToken).status)
+                assertEquals(HttpStatusCode.Forbidden, client.postJson("/auth/profile/change-password",
+                    ChangePasswordRequest(courier.temporaryPassword, newPassword), oldToken).status)
+
                 // 9. Change temporary password
 
                 val passwordChange = client.postJson(
@@ -272,6 +282,77 @@ class AuthIntegrationTest {
                         newAuth.accessToken
                     ).status
                 )
+
+                // Profile access is tied to the authenticated user, with no secret fields.
+                assertEquals(HttpStatusCode.Unauthorized, client.get("/auth/profile").status)
+                assertEquals(HttpStatusCode.Unauthorized, client.get("/auth/profile/photo").status)
+                val managerProfileResponse = client.getWithToken("/auth/profile", managerToken)
+                assertEquals(HttpStatusCode.OK, managerProfileResponse.status)
+                val managerProfileBody = managerProfileResponse.bodyAsText()
+                assertFalse(managerProfileBody.contains("password", ignoreCase = true))
+                val managerProfile = Json.decodeFromString<ProfileResponse>(managerProfileBody)
+                assertEquals(manager.userId, managerProfile.userId)
+                assertEquals("MANAGER", managerProfile.role)
+                assertEquals(managerCode, managerProfile.accessCode)
+                assertEquals(marker, managerProfile.firstName)
+                assertTrue(managerProfile.lastLoginAt != null)
+                assertFalse(managerProfile.hasPhoto)
+                val courierProfile = Json.decodeFromString<ProfileResponse>(client.getWithToken("/auth/profile", newAuth.accessToken).bodyAsText())
+                assertEquals(courier.userId, courierProfile.userId)
+                assertEquals("COURIER", courierProfile.role)
+                assertEquals(courier.accessCode, courierProfile.accessCode)
+                assertFalse(courierProfile.hasPhoto)
+
+                // Manager photo is bounded and belongs only to this account.
+                val png = ByteArrayOutputStream().use { out ->
+                    assertTrue(ImageIO.write(BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "png", out))
+                    out.toByteArray()
+                }
+                assertEquals(HttpStatusCode.NotFound, client.getWithToken("/auth/profile/photo", managerToken).status)
+                assertEquals(HttpStatusCode.UnsupportedMediaType, client.put("/auth/profile/photo") {
+                    bearerAuth(managerToken); contentType(ContentType.Text.Plain); setBody("invalid")
+                }.status)
+                assertEquals(HttpStatusCode.BadRequest, client.put("/auth/profile/photo") {
+                    bearerAuth(managerToken); contentType(ContentType.Image.PNG); setBody(byteArrayOf(1, 2, 3))
+                }.status)
+                assertEquals(HttpStatusCode.Forbidden, client.put("/auth/profile/photo") {
+                    bearerAuth(newAuth.accessToken); contentType(ContentType.Image.PNG); setBody(png)
+                }.status)
+                assertEquals(HttpStatusCode.OK, client.put("/auth/profile/photo") {
+                    bearerAuth(managerToken); contentType(ContentType.Image.PNG); setBody(png)
+                }.status)
+                assertTrue(Json.decodeFromString<ProfileResponse>(client.getWithToken("/auth/profile", managerToken).bodyAsText()).hasPhoto)
+                assertEquals(HttpStatusCode.OK, client.getWithToken("/auth/profile/photo", managerToken).status)
+                assertEquals(HttpStatusCode.NotFound, client.getWithToken("/auth/profile/photo", newAuth.accessToken).status)
+                assertEquals(HttpStatusCode.OK, client.put("/manager/couriers/${courier.userId}/photo") {
+                    bearerAuth(managerToken); contentType(ContentType.Image.PNG); setBody(png)
+                }.status)
+                assertTrue(Json.decodeFromString<ProfileResponse>(client.getWithToken("/auth/profile", newAuth.accessToken).bodyAsText()).hasPhoto)
+                assertEquals(HttpStatusCode.OK, client.getWithToken("/auth/profile/photo", newAuth.accessToken).status)
+                assertEquals(HttpStatusCode.Forbidden, client.delete("/auth/profile/photo") { bearerAuth(newAuth.accessToken) }.status)
+                assertEquals(HttpStatusCode.OK, client.delete("/auth/profile/photo") { bearerAuth(managerToken) }.status)
+                assertFalse(Json.decodeFromString<ProfileResponse>(client.getWithToken("/auth/profile", managerToken).bodyAsText()).hasPhoto)
+                assertEquals(HttpStatusCode.NotFound, client.getWithToken("/auth/profile/photo", managerToken).status)
+
+                // Voluntary password changes preserve the forced-change flow and revoke previous JWTs.
+                val personal = "PersonalTestPassword789!"
+                assertEquals(HttpStatusCode.Forbidden, client.postJson("/auth/profile/change-password", ChangePasswordRequest("incorrect", personal), newAuth.accessToken).status)
+                assertEquals(HttpStatusCode.BadRequest, client.postJson("/auth/profile/change-password", ChangePasswordRequest(newPassword, newPassword), newAuth.accessToken).status)
+                assertEquals(HttpStatusCode.Forbidden, client.postJson("/auth/change-password", ChangePasswordRequest(newPassword, personal), newAuth.accessToken).status)
+                assertEquals(HttpStatusCode.OK, client.postJson("/auth/profile/change-password", ChangePasswordRequest(newPassword, personal), newAuth.accessToken).status)
+                assertEquals(HttpStatusCode.Unauthorized, client.getWithToken("/auth/profile", newAuth.accessToken).status)
+                assertEquals(HttpStatusCode.Unauthorized, client.postJson("/auth/login", LoginRequest(courier.accessCode, newPassword)).status)
+                val changed = client.postJson("/auth/login", LoginRequest(courier.accessCode, personal))
+                assertEquals(HttpStatusCode.OK, changed.status)
+                assertFalse(Json.decodeFromString<LoginResponse>(changed.bodyAsText()).mustChangePassword)
+                assertEquals(HttpStatusCode.OK, client.getWithToken("/auth/profile", managerToken).status)
+                val managerNewPassword = "ManagerPersonalTest456!"
+                assertEquals(HttpStatusCode.OK, client.postJson("/auth/profile/change-password", ChangePasswordRequest(managerPassword, managerNewPassword), managerToken).status)
+                assertEquals(HttpStatusCode.Unauthorized, client.getWithToken("/auth/profile", managerToken).status)
+                assertEquals(HttpStatusCode.Unauthorized, client.postJson("/auth/login", LoginRequest(managerCode, managerPassword)).status)
+                val managerChanged = client.postJson("/auth/login", LoginRequest(managerCode, managerNewPassword))
+                assertEquals(HttpStatusCode.OK, managerChanged.status)
+                assertFalse(Json.decodeFromString<LoginResponse>(managerChanged.bodyAsText()).mustChangePassword)
 
             } finally {
 

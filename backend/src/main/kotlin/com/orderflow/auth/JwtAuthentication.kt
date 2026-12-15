@@ -108,6 +108,8 @@ fun Application.configureJwtAuthentication() {
         }
     }
 
+    configureProfileRoutes(dataSource)
+
     routing {
         authenticate("orderflow-jwt") {
             get("/auth/me") {

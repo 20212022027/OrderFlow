@@ -14,7 +14,7 @@ import com.example.orderflow.ui.components.*
 import com.example.orderflow.ui.manager.operations.*
 
 @Composable
-fun CourierOrdersScreen(owner: String, availablePage: Boolean, onBusyChanged: (Boolean) -> Unit = {}) {
+fun CourierOrdersScreen(owner: String, availablePage: Boolean, initialOrderId: String? = null, onInitialOrderConsumed: () -> Unit = {}, onBusyChanged: (Boolean) -> Unit = {}) {
     val app = LocalContext.current.applicationContext as OrderFlowApplication
     val factory = remember(app, owner, availablePage) { OperationsFactory(CourierOrdersViewModel::class.java) {
         CourierOrdersViewModel(app.container.courierOperationsRepository, owner, availablePage)
@@ -22,7 +22,10 @@ fun CourierOrdersScreen(owner: String, availablePage: Boolean, onBusyChanged: (B
     val vm: CourierOrdersViewModel = viewModel(key = "courier-orders-$owner-$availablePage", factory = factory)
     SideEffect { onBusyChanged(vm.busy) }
     DisposableEffect(vm) { onDispose { onBusyChanged(false) } }
-    LaunchedEffect(vm) { if (vm.selectedId == null) vm.load() else vm.selectedId?.let { vm.open(it) } }
+    LaunchedEffect(vm) { if (initialOrderId == null) { if (vm.selectedId == null) vm.load() else vm.selectedId?.let { vm.open(it) } } }
+    LaunchedEffect(vm, initialOrderId, vm.busy) {
+        if (!availablePage && !vm.busy && initialOrderId != null) { vm.open(initialOrderId); onInitialOrderConsumed() }
+    }
     BackHandler(enabled = vm.busy || vm.selectedId != null) { if (!vm.busy) vm.load(pageOffset = 0) }
     key(vm.selectedId) {
         OperationsColumn {

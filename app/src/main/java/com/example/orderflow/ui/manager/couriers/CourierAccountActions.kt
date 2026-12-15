@@ -170,7 +170,7 @@ private fun LifecycleDialog(action: CourierAccountAction, onDismiss: () -> Unit,
 }
 
 // Decode a bounded input, downsample and re-encode locally before sending. No file paths or metadata are uploaded.
-private suspend fun prepareCourierPhoto(context: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+internal suspend fun prepareCourierPhoto(context: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
     val input = context.contentResolver.openInputStream(uri) ?: error("Unable to open image")
     val bytes = input.use { stream ->
         val output = ByteArrayOutputStream()
