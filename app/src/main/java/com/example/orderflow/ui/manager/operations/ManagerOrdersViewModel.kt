@@ -31,6 +31,7 @@ internal class ManagerOrdersViewModel(
     var selectedId by mutableStateOf<String?>(null); private set
     var createUncertain by mutableStateOf(false); private set
     var paymentUncertain by mutableStateOf(false); private set
+    var customerId by mutableStateOf<String?>(null)
     var name by mutableStateOf("")
     var phone by mutableStateOf("")
     var address by mutableStateOf("")
@@ -78,7 +79,7 @@ internal class ManagerOrdersViewModel(
     }
     fun create() {
         if (busy) return
-        name = ""; phone = ""; address = ""; notes = ""; reward = "0.00"; schedule = ""; deliveryMethod = "COURIER_DELIVERY"; quantities = emptyMap()
+        customerId = null; name = ""; phone = ""; address = ""; notes = ""; reward = "0.00"; schedule = ""; deliveryMethod = "COURIER_DELIVERY"; quantities = emptyMap()
         createUncertain = false; page = OrderPage.CREATE
         launchOperation { loadProducts() }
     }
@@ -90,7 +91,7 @@ internal class ManagerOrdersViewModel(
         val input = ManagerOperationRules.orderInput(name, phone, address, notes, reward, schedule, products, quantities)
         if (input == null) { error = "Check required fields, quantities, USD reward and optional future delivery date."; return }
         launchOperation {
-            when (val result = orders.createOrder(input.copy(deliveryMethod = deliveryMethod))) {
+            when (val result = orders.createOrder(input.copy(deliveryMethod = deliveryMethod, customerId = customerId))) {
                 is ApiResult.Success -> {
                     selectedId = result.data.id; page = OrderPage.DETAILS; paymentUncertain = false
                     message = "Order created. Verify the final server prices and totals."

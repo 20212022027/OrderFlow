@@ -35,6 +35,9 @@ object RoleNavigation {
         return when (role) {
 
             UserRole.MANAGER -> listOf(
+                AppDestination.CUSTOMERS,
+                AppDestination.FINANCIAL_HISTORY,
+                AppDestination.ANALYTICS,
                 AppDestination.COURIERS,
                 AppDestination.MANAGER_WALLETS,
                 AppDestination.MANAGER_WITHDRAWALS,

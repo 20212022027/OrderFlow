@@ -335,6 +335,10 @@ fun OrderFlowNavigation(
                                 }
                             }
 
+                            AppDestination.CUSTOMERS -> if(session.role == UserRole.MANAGER) com.example.orderflow.ui.manager.business.CustomersScreen(session.userId) { operationsBusy = it } else NavigationPlaceholder(destination,session)
+                            AppDestination.FINANCIAL_HISTORY -> if(session.role == UserRole.MANAGER) com.example.orderflow.ui.manager.business.ReportsScreen(session.userId,false) else NavigationPlaceholder(destination,session)
+                            AppDestination.ANALYTICS -> if(session.role == UserRole.MANAGER) com.example.orderflow.ui.manager.business.ReportsScreen(session.userId,true) else NavigationPlaceholder(destination,session)
+
                             AppDestination.MANAGER_ORDERS -> {
                                 if (session.role == UserRole.MANAGER) ManagerOrdersScreen(initialOrderId = requestedManagerOrder, onInitialOrderConsumed = { requestedManagerOrder = null }) { operationsBusy = it }
                                 else NavigationPlaceholder(destination, session)

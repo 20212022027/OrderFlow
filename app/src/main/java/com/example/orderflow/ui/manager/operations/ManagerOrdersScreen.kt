@@ -76,6 +76,9 @@ private fun OrderCreate(vm: ManagerOrdersViewModel) {
     val editable = !vm.busy && !vm.createUncertain
     Text("Create Order", style = MaterialTheme.typography.headlineSmall)
     OrderFlowCard {
+        com.example.orderflow.ui.manager.business.CustomerPicker(vm.customerId, editable, onClear = { vm.customerId = null }) { customer ->
+            vm.customerId = customer.id; vm.name = customer.fullName; vm.phone = customer.phone; vm.address = customer.address
+        }
         OrderFlowTextField(vm.name, { vm.name = it }, "Customer Name", enabled = editable)
         OrderFlowTextField(vm.phone, { vm.phone = it }, "Customer Phone", enabled = editable, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
         Text("Delivery method")

@@ -108,6 +108,8 @@ object ApiClient {
     val courierApi: CourierApi by lazy { courierRetrofit.create(CourierApi::class.java) }
     val courierOperationsApi: CourierOperationsApi by lazy { courierRetrofit.create(CourierOperationsApi::class.java) }
 
+    val businessApi: com.example.orderflow.data.remote.api.BusinessApi by lazy { courierRetrofit.create(com.example.orderflow.data.remote.api.BusinessApi::class.java) }
+
     val profileApi: ProfileApi by lazy { courierRetrofit.create(ProfileApi::class.java) }
 
     val notificationsApi: NotificationsApi by lazy { courierRetrofit.create(NotificationsApi::class.java) }

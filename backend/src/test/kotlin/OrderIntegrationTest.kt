@@ -1,5 +1,6 @@
 package com.orderflow
 
+import com.orderflow.business.*
 import com.orderflow.auth.LoginRequest
 import com.orderflow.auth.LoginResponse
 import com.orderflow.auth.PasswordHasher
@@ -163,6 +164,15 @@ class OrderIntegrationTest {
                     courier2.accessCode
                 )
 
+                val customerInput=CustomerInput(marker,"+992000000000","Test Address","Test note")
+                val customerCreated=client.post("/manager/customers"){bearerAuth(managerToken);contentType(ContentType.Application.Json);setBody(Json.encodeToString(CustomerInput.serializer(),customerInput))}
+                assertEquals(HttpStatusCode.Created,customerCreated.status)
+                val customer=Json.decodeFromString<CustomerRecord>(customerCreated.bodyAsText())
+                assertEquals(HttpStatusCode.Conflict,client.post("/manager/customers"){bearerAuth(managerToken);contentType(ContentType.Application.Json);setBody(Json.encodeToString(CustomerInput.serializer(),customerInput))}.status)
+                assertEquals(HttpStatusCode.Forbidden,client.get("/manager/customers"){bearerAuth(courierToken1)}.status)
+                assertEquals(HttpStatusCode.NotFound,client.get("/manager/customers/${customer.id}/history"){bearerAuth(otherManagerToken)}.status)
+                assertTrue(Json.decodeFromString<List<CustomerRecord>>(client.get("/manager/customers?q=$marker"){bearerAuth(managerToken)}.bodyAsText()).any{it.id==customer.id})
+
                 // Create two products
 
                 val product1 = client.createTestProduct(
@@ -194,7 +204,8 @@ class OrderIntegrationTest {
                         )
                     ),
                     courierReward = 250,
-                    notes = "Integration test"
+                    notes = "Integration test",
+                    customerId = customer.id
                 )
 
                 // 1. Create order
@@ -210,6 +221,25 @@ class OrderIntegrationTest {
                 assertEquals(2, order.items.size)
                 assertNull(order.courierId)
 
+                val history=Json.decodeFromString<CustomerHistory>(client.get("/manager/customers/${customer.id}/history"){bearerAuth(managerToken)}.bodyAsText())
+                assertEquals(1L,history.count);assertEquals(2375L,history.total);assertEquals(2375L,history.outstanding);assertEquals(order.id,history.orders.single().id)
+                val edited=client.patch("/manager/customers/${customer.id}"){bearerAuth(managerToken);contentType(ContentType.Application.Json);setBody(Json.encodeToString(CustomerInput.serializer(),customerInput.copy(address="New address")))}
+                assertEquals(HttpStatusCode.OK,edited.status)
+                val snapshot=Json.decodeFromString<OrderResponse>(client.get("/manager/orders/${order.id}"){bearerAuth(managerToken)}.bodyAsText())
+                assertEquals("Test Address",snapshot.deliveryAddress)
+                val archived=client.patch("/manager/customers/${customer.id}/status"){bearerAuth(managerToken);contentType(ContentType.Application.Json);setBody("{\"active\":false}")}
+                assertEquals(HttpStatusCode.OK,archived.status)
+                val rejected=client.post("/manager/orders"){bearerAuth(managerToken);contentType(ContentType.Application.Json);setBody(Json.encodeToString(CreateOrderRequest.serializer(),orderRequest))}
+                assertEquals(HttpStatusCode.Conflict,rejected.status)
+                val restored=client.patch("/manager/customers/${customer.id}/status"){bearerAuth(managerToken);contentType(ContentType.Application.Json);setBody("{\"active\":true}")}
+                assertEquals(HttpStatusCode.OK,restored.status)
+                val day=java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+                val reportPath="?from=${day}T00:00:00Z&to=${day.plusDays(1)}T00:00:00Z"
+                val report=Json.decodeFromString<Analytics>(client.get("/manager/analytics$reportPath"){bearerAuth(managerToken)}.bodyAsText())
+                assertEquals(2375L,report.total);assertEquals(2125L,report.expectedShare);assertEquals(1L,report.statuses["AVAILABLE"])
+                assertEquals(HttpStatusCode.Forbidden,client.get("/manager/analytics$reportPath"){bearerAuth(courierToken1)}.status)
+                assertEquals(HttpStatusCode.OK,client.get("/manager/financial-history$reportPath"){bearerAuth(managerToken)}.status)
+                assertEquals(HttpStatusCode.Forbidden,client.get("/manager/financial-history$reportPath"){bearerAuth(courierToken1)}.status)
                 val orderId = order.id
 
                 val managerPath =
@@ -646,6 +676,14 @@ class OrderIntegrationTest {
                     ).status
                 )
 
+                val audit=Json.decodeFromString<List<AuditEvent>>(client.get("/manager/financial-history$reportPath&type=PAYMENT"){bearerAuth(managerToken)}.bodyAsText())
+                val paymentEvent=audit.single{it.orderId==paidOrder.id}
+                assertEquals(100L,paymentEvent.amount);assertEquals(manager.id.toString(),paymentEvent.actorId);assertEquals("CARD",paymentEvent.detail)
+                val earningEvents=Json.decodeFromString<List<AuditEvent>>(client.get("/manager/financial-history$reportPath&type=EARNING"){bearerAuth(managerToken)}.bodyAsText())
+                assertEquals(250L,earningEvents.single{it.orderId==order.id}.amount)
+                val updatedReport=Json.decodeFromString<Analytics>(client.get("/manager/analytics$reportPath"){bearerAuth(managerToken)}.bodyAsText())
+                assertEquals(4750L,updatedReport.total);assertEquals(100L,updatedReport.paid);assertEquals(100L,updatedReport.card);assertEquals(250L,updatedReport.earnedRewards)
+                assertEquals(2375L,updatedReport.products.sumOf{it.value})
             } finally {
 
                 // Clean up test data
@@ -694,7 +732,8 @@ class OrderIntegrationTest {
                             """
                             DELETE FROM orders
                             WHERE manager_id = ?
-                            """
+                            """,
+                            "DELETE FROM customers WHERE manager_id = ?"
                         )
 
                         for (sql in cleanupQueries) {

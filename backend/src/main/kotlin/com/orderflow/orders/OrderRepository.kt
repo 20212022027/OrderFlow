@@ -54,6 +54,8 @@ class OrderProductUnavailableException(
     val productId: UUID
 ) : Exception("Product is unavailable")
 
+class OrderCustomerUnavailableException : Exception("Customer unavailable")
+
 class OrderRepository(
     private val dataSource: DataSource
 ) {
@@ -67,7 +69,8 @@ class OrderRepository(
         managerId: UUID,
         notes: String = "",
         scheduledDeliveryAt: OffsetDateTime? = null,
-        deliveryMethod: String = "COURIER_DELIVERY"
+        deliveryMethod: String = "COURIER_DELIVERY",
+        customerId: UUID? = null
     ): OrderRecord = withContext(Dispatchers.IO) {
 
         require(items.isNotEmpty())
@@ -86,6 +89,12 @@ class OrderRepository(
 
             try {
 
+                if (customerId != null) {
+                    connection.prepareStatement("SELECT id FROM customers WHERE id=? AND manager_id=? AND is_active FOR SHARE").use { q ->
+                        q.setObject(1, customerId); q.setObject(2, managerId)
+                        q.executeQuery().use { if (!it.next()) throw OrderCustomerUnavailableException() }
+                    }
+                }
                 val orderItems =
                     mutableListOf<OrderItemRecord>()
 
@@ -157,11 +166,11 @@ class OrderRepository(
                         manager_id,
                         status,
                         notes,
-                        scheduled_delivery_at, delivery_method
+                        scheduled_delivery_at, delivery_method, customer_id
                     )
                     VALUES (
                         ?, ?, ?, ?, ?, ?, ?,
-                        'AVAILABLE', ?, ?, ?
+                        'AVAILABLE', ?, ?, ?, ?
                     )
                     RETURNING created_at
                 """.trimIndent()
@@ -184,6 +193,7 @@ class OrderRepository(
                         )
 
                         statement.setString(10, deliveryMethod)
+                        statement.setObject(11, customerId)
                         statement.executeQuery()
                             .use { result ->
                                 check(result.next())

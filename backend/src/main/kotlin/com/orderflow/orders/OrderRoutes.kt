@@ -37,7 +37,8 @@ data class CreateOrderRequest(
     val courierReward: Long,
     val notes: String = "",
     val scheduledDeliveryAt: String? = null,
-    val deliveryMethod: String = "COURIER_DELIVERY"
+    val deliveryMethod: String = "COURIER_DELIVERY",
+    val customerId: String? = null
 )
 
 @Serializable
@@ -113,6 +114,7 @@ fun Application.configureOrderRoutes() {
     }
 
     val repository = OrderRepository(dataSource)
+    com.orderflow.business.configureBusinessRoutes(this, dataSource)
 
     routing {
         authenticate("orderflow-jwt") {
@@ -233,6 +235,9 @@ fun Application.configureOrderRoutes() {
                     return@post
                 }
 
+                val customerId = try { request.customerId?.let(UUID::fromString) } catch (_: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid customer ID")); return@post
+                }
                 val order = try {
 
                     repository.createOrder(
@@ -244,9 +249,12 @@ fun Application.configureOrderRoutes() {
                         managerId = manager.id,
                         notes = notes,
                         scheduledDeliveryAt = scheduledAt,
-                        deliveryMethod = request.deliveryMethod
+                        deliveryMethod = request.deliveryMethod,
+                        customerId = customerId
                     )
 
+                } catch (e: OrderCustomerUnavailableException) {
+                    call.respond(HttpStatusCode.Conflict, ErrorResponse("Customer is unavailable")); return@post
                 } catch (e: OrderProductUnavailableException) {
 
                     call.respond(

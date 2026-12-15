@@ -39,7 +39,8 @@ data class CreateOrderRequestDto(
     val scheduledDeliveryAt: String?,
 
     @SerializedName("deliveryMethod")
-    val deliveryMethod: String = "COURIER_DELIVERY"
+    val deliveryMethod: String = "COURIER_DELIVERY",
+    @SerializedName("customerId") val customerId: String? = null
 )
 
 fun OrderInput.toRequestDto(): CreateOrderRequestDto {
@@ -63,6 +64,7 @@ fun OrderInput.toRequestDto(): CreateOrderRequestDto {
             scheduledDeliveryAt?.let {
                 Instant.ofEpochMilli(it).toString()
             },
-        deliveryMethod = deliveryMethod
+        deliveryMethod = deliveryMethod,
+        customerId = customerId
     )
 }

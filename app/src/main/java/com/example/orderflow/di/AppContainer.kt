@@ -90,6 +90,8 @@ class AppContainer(context: Context) {
         CourierOperationsRepositoryImpl(ApiClient.courierOperationsApi, apiExecutor)
     }
 
+    val businessRepository by lazy { com.example.orderflow.data.repository.BusinessRepository(ApiClient.businessApi,apiExecutor) }
+
     val profileRepository by lazy { com.example.orderflow.data.repository.ProfileRepository(ApiClient.profileApi, apiExecutor) }
 
     val notificationsRepository by lazy { NotificationsRepository(ApiClient.notificationsApi, apiExecutor) }

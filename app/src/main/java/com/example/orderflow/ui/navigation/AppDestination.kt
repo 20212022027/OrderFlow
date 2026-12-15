@@ -96,6 +96,10 @@ enum class AppDestination(
         Icons.Default.Person
     ),
 
+    CUSTOMERS("customers", "Customers", "Customers", Icons.Default.Person),
+    FINANCIAL_HISTORY("financial_history", "Financial History", "History", Icons.Default.AccountBox),
+    ANALYTICS("analytics", "Advanced Analytics", "Analytics", Icons.AutoMirrored.Filled.List),
+
     MORE(
         "more",
         "More",
