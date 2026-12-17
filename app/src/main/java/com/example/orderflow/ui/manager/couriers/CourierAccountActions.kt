@@ -23,6 +23,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.orderflow.domain.model.*
 import com.example.orderflow.ui.components.*
+import com.example.orderflow.utils.DisplayDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,8 +90,8 @@ internal fun CourierAccountActions(courier: CourierInfo, viewModel: CourierDetai
         account.activity.forEach { event ->
             HorizontalDivider()
             Text(event.action.replace('_', ' '), style = MaterialTheme.typography.titleSmall)
-            Text(event.createdAt, style = MaterialTheme.typography.bodySmall)
-            Text("Manager: ${event.managerId ?: "Unknown"}", style = MaterialTheme.typography.bodySmall)
+            Text(DisplayDateTime.dateTimeText(event.createdAt), style = MaterialTheme.typography.bodySmall)
+            Text("Manager: ${readableId(event.managerId)}", style = MaterialTheme.typography.bodySmall)
             if (event.details.isNotBlank()) Text(event.details)
             event.reason?.let { Text("Reason: $it") }
         }

@@ -147,7 +147,7 @@ class OrderRepository(
                 val totalAmount = orderItems.fold(0L) { total, item ->
                     Math.addExact(total, item.totalPrice)
                 }
-                require(courierReward <= totalAmount) { "Courier reward exceeds order total" }
+                require(CourierRewardPolicy.allows(totalAmount, courierReward)) { "Courier reward exceeds 20% of order total" }
 
                 val orderId = UUID.randomUUID()
                 val number = connection.createStatement().use { s ->

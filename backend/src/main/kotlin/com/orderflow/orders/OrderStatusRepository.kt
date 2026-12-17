@@ -74,6 +74,7 @@ class OrderStatusRepository(
                     statement.setObject(2, courierId)
                     statement.executeUpdate() == 1
                 }
+                if (updated) OrderNotificationService.notifyManager(connection, orderId, NotificationType.DELIVERY_STARTED)
                 connection.commit()
                 updated
             } catch (e: Exception) {

@@ -87,7 +87,7 @@ class OrderQueryRepository(
                             val order = OrderRecord(
                                 id = currentOrderId,
                                 orderNumber =
-                                    result.getString("order_number"),
+                                    result.getString("display_id"),
                                 customerName =
                                     result.getString("customer_name"),
                                 customerPhone =

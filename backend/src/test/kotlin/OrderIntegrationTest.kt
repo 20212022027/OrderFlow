@@ -15,6 +15,9 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
+import com.orderflow.orders.EditOrderItem
+import com.orderflow.orders.EditOrderRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -684,6 +687,41 @@ class OrderIntegrationTest {
                 val updatedReport=Json.decodeFromString<Analytics>(client.get("/manager/analytics$reportPath"){bearerAuth(managerToken)}.bodyAsText())
                 assertEquals(4750L,updatedReport.total);assertEquals(100L,updatedReport.paid);assertEquals(100L,updatedReport.card);assertEquals(250L,updatedReport.earnedRewards)
                 assertEquals(2375L,updatedReport.products.sumOf{it.value})
+
+                // Edit before delivery, release accepted courier, preserve order identity and reject stale edits.
+                val editable = client.createTestOrder(orderRequest,managerToken)
+                val editPath="/manager/orders/${editable.id}/items"
+                val previous=editable.items.map{EditOrderItem(it.productId,it.quantity)}
+                val changed=previous.mapIndexed{i,item->if(i==0)item.copy(quantity=item.quantity+1)else item}
+                suspend fun edit(input:EditOrderRequest,token:String=managerToken)=client.put(editPath){bearerAuth(token);contentType(ContentType.Application.Json);setBody(Json.encodeToString(EditOrderRequest.serializer(),input))}
+                val input=EditOrderRequest(previous,changed,"AVAILABLE",null,editable.courierReward,editable.courierReward+10)
+                assertEquals(HttpStatusCode.Forbidden,edit(input,courierToken1).status)
+                assertEquals(HttpStatusCode.Conflict,edit(input,otherManagerToken).status)
+                assertEquals(HttpStatusCode.OK,edit(input).status)
+                assertEquals(HttpStatusCode.Conflict,edit(input).status)
+                assertEquals(HttpStatusCode.OK,client.orderAction("/courier/orders/${editable.id}/accept",courierToken1).status)
+                val accepted=EditOrderRequest(changed,changed,"ACCEPTED",courier1.id.toString(),editable.courierReward+10,editable.courierReward+20)
+                assertEquals(HttpStatusCode.Conflict,edit(accepted.copy(expectedCourierReward=editable.courierReward)).status)
+                assertEquals(HttpStatusCode.BadRequest,edit(accepted.copy(courierReward=-1)).status)
+                assertEquals(HttpStatusCode.Conflict,edit(accepted.copy(courierReward=Long.MAX_VALUE)).status)
+                assertEquals(HttpStatusCode.Conflict,edit(accepted.copy(courierReward=2000L)).status)
+                assertEquals(HttpStatusCode.Conflict,edit(accepted.copy(courierReward=646L)).status)
+                assertEquals(HttpStatusCode.OK,edit(accepted).status)
+                val after=Json.decodeFromString<OrderResponse>(client.get("/manager/orders/${editable.id}"){bearerAuth(managerToken)}.bodyAsText())
+                assertEquals("AVAILABLE",after.status);assertNull(after.courierId);assertEquals(editable.orderNumber,after.orderNumber);assertEquals(editable.courierReward+20,after.courierReward)
+                assertEquals(HttpStatusCode.OK,client.orderAction("/courier/orders/${editable.id}/accept",courierToken2).status)
+                assertEquals(HttpStatusCode.OK,client.orderAction("/courier/orders/${editable.id}/start",courierToken2).status)
+                assertEquals(HttpStatusCode.Conflict,edit(EditOrderRequest(changed,previous,"ACCEPTED",courier2.id.toString(),after.courierReward,after.courierReward+10)).status)
+
+                // 20% of 2375 cents is exactly 475 cents.
+                val aboveLimit = client.post("/manager/orders") {
+                    bearerAuth(managerToken); contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(CreateOrderRequest.serializer(), orderRequest.copy(courierReward = 476L)))
+                }
+                assertEquals(HttpStatusCode.BadRequest, aboveLimit.status)
+                val atLimit = client.createTestOrder(orderRequest.copy(courierReward = 475L), managerToken)
+                assertEquals(475L, atLimit.courierReward)
+
             } finally {
 
                 // Clean up test data

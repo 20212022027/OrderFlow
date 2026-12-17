@@ -1,5 +1,7 @@
 package com.example.orderflow.ui.manager.couriers
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,8 +93,8 @@ internal fun CreateCourierScreen(
                     .padding(OrderFlowSpacing.ScreenPadding),
                 verticalArrangement = Arrangement.spacedBy(OrderFlowSpacing.Large)
             ) {
-                TextButton(onClick = ::requestBack, enabled = !state.isSaving) {
-                    Text("Back")
+                androidx.compose.material3.IconButton(onClick = ::requestBack, enabled = !state.isSaving) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
 
                 Text("Create Courier", style = MaterialTheme.typography.headlineMedium)

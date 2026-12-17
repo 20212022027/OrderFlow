@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.orderflow.domain.model.*
 import com.example.orderflow.domain.repository.CourierOperationsRepository
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 internal class CourierFinanceViewModel(private val repo: CourierOperationsRepository, private val owner: String): ViewModel() {
     var busy by mutableStateOf(false); private set
@@ -23,8 +24,10 @@ internal class CourierFinanceViewModel(private val repo: CourierOperationsReposi
     var detail by mutableStateOf<WithdrawalRequest?>(null); private set
     var creating by mutableStateOf(false); private set
     var uncertainCreate by mutableStateOf(false); private set
+    private var pollJob: Job? = null
     private fun run(block: suspend () -> Unit) {
         if (busy) return
+        pollJob?.cancel()
         busy = true; error = null; message = null
         viewModelScope.launch { try { block() } finally { busy = false } }
     }
@@ -35,6 +38,9 @@ internal class CourierFinanceViewModel(private val repo: CourierOperationsReposi
     private suspend fun loadWallet() { wallet = null; wallet = take(repo.wallet(owner)) }
     fun dashboard() = run { loadWallet() }
     fun home() = run { loadWallet(); availableCount = null; availableCount = take(repo.available(0))?.size }
+    private fun <T> takePoll(result:ApiResult<T>):T?=when(result){is ApiResult.Success->result.data;is ApiResult.Failure->{if(result.statusCode in setOf(401,403)){wallet=null;transactions=emptyList();withdrawals=emptyList();loaded=false;error=result.message};null}}
+    fun pollTransactions(){if(pollJob?.isActive==true||busy||offset!=0)return;pollJob=viewModelScope.launch{try{takePoll(repo.wallet(owner))?.let{wallet=it};takePoll(repo.transactions(owner,type,offset))?.let{transactions=it;loaded=true;hasNext=it.size==50}}finally{}}}
+    fun pollWithdrawals(){if(pollJob?.isActive==true||busy||creating||offset!=0)return;pollJob=viewModelScope.launch{try{takePoll(repo.wallet(owner))?.let{wallet=it};val id=selectedId;if(id==null)takePoll(repo.withdrawals(owner,status,offset))?.let{withdrawals=it;loaded=true;hasNext=it.size==50}else when(val r=repo.withdrawal(owner,id)){is ApiResult.Success->detail=r.data;is ApiResult.Failure->if(r.statusCode in setOf(401,403,404)){detail=null;error=r.message}}}finally{}}}
     fun loadTransactions(filter: TransactionType? = type, pageOffset: Int = offset) {
         if (busy) return
         type = filter; offset = pageOffset.coerceAtLeast(0)

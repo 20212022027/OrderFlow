@@ -28,7 +28,7 @@ import javax.sql.DataSource
 @Serializable data class CustomerStatus(val active:Boolean)
 @Serializable data class ReportOrder(val id:String,val number:String,val status:String,val total:Long,val paid:Long,val outstanding:Long,val date:String)
 @Serializable data class CustomerHistory(val count:Long,val total:Long,val paid:Long,val outstanding:Long,val orders:List<ReportOrder>)
-@Serializable data class AuditEvent(val id:String,val type:String,val date:String,val amount:Long?,val actor:String?,val role:String?,val courierId:String?,val reference:String,val detail:String,val actorId:String?=null,val orderId:String?=null,val transactionId:String?=null,val withdrawalId:String?=null,val currency:String="USD",val previousStatus:String?=null,val newStatus:String?=null)
+@Serializable data class AuditEvent(val id:String,val type:String,val date:String,val amount:Long?,val actor:String?,val role:String?,val courierId:String?,val reference:String,val detail:String,val actorId:String?=null,val orderId:String?=null,val transactionId:String?=null,val withdrawalId:String?=null,val currency:String="USD",val previousStatus:String?=null,val newStatus:String?=null,val displayId:String="")
 @Serializable data class RankedValue(val id:String,val name:String,val count:Long,val value:Long)
 @Serializable data class TrendPoint(val day:String,val count:Long,val value:Long)
 @Serializable data class CourierTotals(val id:String,val name:String,val completed:Long,val periodEarnings:Long,val totalEarnings:Long,val withdrawn:Long,val available:Long,val reserved:Long)
@@ -36,7 +36,7 @@ import javax.sql.DataSource
 
 private fun ResultSet.customer() = CustomerRecord(getString("id"),getString("full_name"),getString("phone"),getString("address"),getString("notes"),getBoolean("is_active"),getString("created_at"),getString("updated_at"))
 private fun ResultSet.rowsCustomer():List<CustomerRecord> = buildList { while(next()) add(customer()) }
-private fun ApplicationCall.owner() = principal<AuthenticatedUser>()!!.id
+private fun ApplicationCall.owner() = principal<AuthenticatedUser>()!!.scopeId
 private fun ApplicationCall.uuid() = runCatching { UUID.fromString(parameters["id"]) }.getOrNull()
 private fun ApplicationCall.offset() = (request.queryParameters["offset"] ?: "0").toIntOrNull()?.takeIf { it in 0..1000000 }
 private fun ApplicationCall.range():Pair<OffsetDateTime,OffsetDateTime>? = runCatching {
@@ -73,7 +73,7 @@ fun configureBusinessRoutes(app:Application,ds:DataSource) = app.routing {
                 val search=call.request.queryParameters["q"]?.trim().orEmpty()
                 val state=call.request.queryParameters["state"] ?: "ACTIVE"
                 if(search.length>200 || state !in setOf("ACTIVE","ARCHIVED","ALL")){call.invalid();return@get}
-                call.respond(readDb(ds){c -> c.prepareStatement("SELECT * FROM customers WHERE manager_id=? AND (?='ALL' OR is_active=(?='ACTIVE')) AND (position(lower(?) in lower(full_name))>0 OR position(? in phone)>0 OR ?='') ORDER BY lower(full_name),id LIMIT 50 OFFSET ?").use {q->
+                call.respond(readDb(ds){c -> c.prepareStatement("SELECT * FROM customers WHERE manager_id=? AND (?='ALL' OR is_active=(?='ACTIVE')) AND (position(lower(?) in lower(full_name || ' ' || display_id))>0 OR position(? in phone)>0 OR ?='') ORDER BY lower(full_name),id LIMIT 50 OFFSET ?").use {q->
                     q.setObject(1,owner);q.setString(2,state);q.setString(3,state);q.setString(4,search);q.setString(5,search);q.setString(6,search);q.setInt(7,offset);q.executeQuery().use {it.rowsCustomer()}
                 }})
             }
@@ -97,7 +97,7 @@ fun configureBusinessRoutes(app:Application,ds:DataSource) = app.routing {
                     val exists=c.prepareStatement("SELECT 1 FROM customers WHERE id=? AND manager_id=?").use{q->q.setObject(1,id);q.setObject(2,owner);q.executeQuery().use{it.next()}}
                     if(!exists)null else {
                         val sums=c.prepareStatement("SELECT count(*),COALESCE(sum(total_amount) FILTER(WHERE status<>'CANCELLED'),0),COALESCE(sum(paid_amount) FILTER(WHERE status<>'CANCELLED'),0),COALESCE(sum(outstanding) FILTER(WHERE status<>'CANCELLED'),0) FROM manager_order_financials WHERE manager_id=? AND customer_id=?").use{q->q.setObject(1,owner);q.setObject(2,id);q.executeQuery().use{r->check(r.next());(1..4).map{r.getLong(it)}}}
-                        val orders=c.prepareStatement("SELECT * FROM manager_order_financials WHERE manager_id=? AND customer_id=? ORDER BY created_at DESC,id LIMIT 50 OFFSET ?").use{q->q.setObject(1,owner);q.setObject(2,id);q.setInt(3,offset);q.executeQuery().use{r->buildList{while(r.next())add(ReportOrder(r.getString("id"),r.getString("order_number"),r.getString("status"),r.getLong("total_amount"),r.getLong("paid_amount"),r.getLong("outstanding"),r.getString("created_at")))}}}
+                        val orders=c.prepareStatement("SELECT f.*,o.display_id AS public_number FROM manager_order_financials f JOIN orders o ON o.id=f.id WHERE f.manager_id=? AND f.customer_id=? ORDER BY f.created_at DESC,f.id LIMIT 50 OFFSET ?").use{q->q.setObject(1,owner);q.setObject(2,id);q.setInt(3,offset);q.executeQuery().use{r->buildList{while(r.next())add(ReportOrder(r.getString("id"),r.getString("public_number"),r.getString("status"),r.getLong("total_amount"),r.getLong("paid_amount"),r.getLong("outstanding"),r.getString("created_at")))}}}
                         CustomerHistory(sums[0],sums[1],sums[2],sums[3],orders)
                     }
                 }
@@ -108,7 +108,9 @@ fun configureBusinessRoutes(app:Application,ds:DataSource) = app.routing {
             if(!call.requireRole(UserRole.MANAGER))return@get
             val range=call.range() ?: run{call.invalid("Invalid date range");return@get};val owner=call.owner();val offset=call.offset() ?: run{call.invalid();return@get}
             val type=call.request.queryParameters["type"] ?: "ALL"
-            val courier=call.request.queryParameters["courierId"]?.let { runCatching{UUID.fromString(it)}.getOrNull() ?: run {call.invalid("Invalid courier ID");return@get} }
+            val courier=call.request.queryParameters["courierId"]?.let { raw ->
+                runCatching{UUID.fromString(raw)}.getOrNull() ?: readDb(ds){c->c.prepareStatement("SELECT id FROM users WHERE role='COURIER' AND display_id=?").use{q->q.setString(1,raw.uppercase());q.executeQuery().use{r->if(r.next())r.getObject(1,UUID::class.java) else null}}} ?: run {call.invalid("Invalid courier ID");return@get}
+            }
             if(type !in setOf("ALL","PAYMENT","EARNING","WITHDRAWAL","PAYMENT_ISSUE")){call.invalid();return@get}
             call.respond(readDb(ds){c->financialHistory(c,owner,range,type,courier,offset)})
         }
@@ -123,21 +125,21 @@ fun configureBusinessRoutes(app:Application,ds:DataSource) = app.routing {
 private fun financialHistory(c:Connection,owner:UUID,range:Pair<OffsetDateTime,OffsetDateTime>,type:String,courier:UUID?,offset:Int):List<AuditEvent> {
     // The source ledgers remain authoritative; no duplicated financial writes or inferred historical actor.
     val sql="""WITH events AS (
-      SELECT p.id,'PAYMENT' AS kind,p.created_at,p.amount,p.received_by_user_id AS actor_id,o.courier_id,o.order_number AS reference,p.method AS detail,o.id AS order_id,NULL::uuid AS transaction_id,NULL::uuid AS withdrawal_id,NULL::text AS old_status,NULL::text AS new_status
+      SELECT p.id,p.audit_display_id AS display_id,'PAYMENT' AS kind,p.created_at,p.amount,p.received_by_user_id AS actor_id,o.courier_id,o.display_id AS reference,p.method AS detail,o.id AS order_id,NULL::uuid AS transaction_id,NULL::uuid AS withdrawal_id,NULL::text AS old_status,NULL::text AS new_status
       FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.manager_id=?
-      UNION ALL SELECT t.id,'EARNING',t.created_at,t.amount,NULL::uuid,t.courier_id,o.order_number,'Confirmed courier reward',o.id,t.id,NULL::uuid,NULL::text,NULL::text
+      UNION ALL SELECT t.id,t.audit_display_id,'EARNING',t.created_at,t.amount,NULL::uuid,t.courier_id,o.display_id,'Confirmed courier reward',o.id,t.id,NULL::uuid,NULL::text,NULL::text
       FROM transactions t JOIN orders o ON o.id=t.order_id WHERE t.type='EARNING' AND o.manager_id=?
-      UNION ALL SELECT h.id,'WITHDRAWAL',h.created_at,w.amount,h.changed_by_user_id,w.courier_id,w.id::text,
+      UNION ALL SELECT h.id,h.display_id,'WITHDRAWAL',h.created_at,w.amount,h.changed_by_user_id,w.courier_id,w.display_id,
       COALESCE(h.old_status,'NEW') || ' -> ' || h.new_status || CASE WHEN h.new_scheduled_at IS NOT NULL THEN ' | Scheduled: ' || h.new_scheduled_at::text ELSE '' END,NULL::uuid,NULL::uuid,w.id,h.old_status::text,h.new_status::text
       FROM withdrawal_history h JOIN withdrawal_requests w ON w.id=h.withdrawal_request_id
-      UNION ALL SELECT e.id,'PAYMENT_ISSUE',e.created_at,e.paid_amount,e.actor_id,o.courier_id,o.order_number,e.action || ' | outstanding cents: ' || e.outstanding_amount::text,o.id,NULL::uuid,NULL::uuid,NULL::text,e.action::text
+      UNION ALL SELECT e.id,e.display_id,'PAYMENT_ISSUE',e.created_at,e.paid_amount,e.actor_id,o.courier_id,o.display_id,e.action || ' | outstanding cents: ' || e.outstanding_amount::text,o.id,NULL::uuid,NULL::uuid,NULL::text,e.action::text
       FROM order_payment_issue_events e JOIN orders o ON o.id=e.order_id WHERE o.manager_id=?
     ) SELECT e.*,u.first_name || ' ' || u.last_name AS actor,u.role FROM events e LEFT JOIN users u ON u.id=e.actor_id
     WHERE e.created_at>=? AND e.created_at<? AND (?='ALL' OR kind=?) AND (?::uuid IS NULL OR e.courier_id=?::uuid)
     ORDER BY e.created_at DESC,e.id LIMIT 50 OFFSET ?"""
     return c.prepareStatement(sql).use{q->
         q.setObject(1,owner);q.setObject(2,owner);q.setObject(3,owner);q.setObject(4,range.first);q.setObject(5,range.second);q.setString(6,type);q.setString(7,type);q.setObject(8,courier);q.setObject(9,courier);q.setInt(10,offset)
-        q.executeQuery().use{r->buildList{while(r.next())add(AuditEvent(r.getString("id"),r.getString("kind"),r.getString("created_at"),r.getLong("amount"),r.getString("actor"),r.getString("role"),r.getString("courier_id"),r.getString("reference"),r.getString("detail"),r.getString("actor_id"),r.getString("order_id"),r.getString("transaction_id"),r.getString("withdrawal_id"),"USD",r.getString("old_status"),r.getString("new_status")))}}
+        q.executeQuery().use{r->buildList{while(r.next())add(AuditEvent(r.getString("id"),r.getString("kind"),r.getString("created_at"),r.getLong("amount"),r.getString("actor"),r.getString("role"),r.getString("courier_id"),r.getString("reference"),r.getString("detail"),r.getString("actor_id"),r.getString("order_id"),r.getString("transaction_id"),r.getString("withdrawal_id"),"USD",r.getString("old_status"),r.getString("new_status"),r.getString("display_id")))}}
     }
 }
 private fun analytics(c:Connection,owner:UUID,range:Pair<OffsetDateTime,OffsetDateTime>):Analytics {

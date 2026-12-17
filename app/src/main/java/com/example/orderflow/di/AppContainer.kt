@@ -42,7 +42,8 @@ class AppContainer(context: Context) {
 
         AuthRepositoryImpl(
             authApi = ApiClient.authApi,
-            tokenStorage = tokenStorage
+            tokenStorage = tokenStorage,
+            unregisterPush = { kotlinx.coroutines.withTimeoutOrNull(4_000) { com.example.orderflow.push.PushClient.unregister(appContext,it) }; Unit }
         )
     }
 
@@ -90,11 +91,17 @@ class AppContainer(context: Context) {
         CourierOperationsRepositoryImpl(ApiClient.courierOperationsApi, apiExecutor)
     }
 
+    val staffRepository by lazy { com.example.orderflow.data.repository.StaffRepository(ApiClient.staffApi,apiExecutor) }
+
     val businessRepository by lazy { com.example.orderflow.data.repository.BusinessRepository(ApiClient.businessApi,apiExecutor) }
+
+    val productPhotoRepository by lazy { com.example.orderflow.data.repository.ProductPhotoRepository(ApiClient.productApi, apiExecutor) }
 
     val profileRepository by lazy { com.example.orderflow.data.repository.ProfileRepository(ApiClient.profileApi, apiExecutor) }
 
     val notificationsRepository by lazy { NotificationsRepository(ApiClient.notificationsApi, apiExecutor) }
+
+    val sessionRenewal by lazy { com.example.orderflow.data.local.SessionRenewal(tokenStorage, ApiClient.authApi) }
 
     val sessionInvalidated: StateFlow<Boolean>
         get() = tokenStorage.sessionInvalidated

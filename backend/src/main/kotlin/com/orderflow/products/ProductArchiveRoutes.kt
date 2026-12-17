@@ -106,7 +106,8 @@ private suspend fun ApplicationCall.changeProductStatus(
             description = product.description,
             price = product.price,
             imageUrl = product.imageUrl,
-            isActive = product.isActive
+            isActive = product.isActive,
+                        photoUpdatedAt = product.photoUpdatedAt
         )
     )
 }

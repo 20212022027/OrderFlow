@@ -12,6 +12,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import com.example.orderflow.ui.navigation.AppDestination
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -92,14 +96,20 @@ fun ProfileScreen(session: AuthSession, onLogout: () -> Unit, onBusyChanged: (Bo
             OrderFlowSecondaryButton("Refresh profile", { run { fetch() } }, enabled = !busy)
             profile?.let { p ->
                 OrderFlowCard {
-                    photo?.let { Image(it.asImageBitmap(), "Profile photo", Modifier.size(112.dp), contentScale = ContentScale.Crop) }
-                        ?: Text("No photo displayed")
-                    Text("${p.firstName} ${p.lastName}", style = MaterialTheme.typography.headlineSmall)
-                    Text("Role: ${p.role.name}")
-                    Text("Phone: ${p.phoneNumber}")
-                    Text("Access code: ${p.accessCode}")
-                    Text("Created: ${dateLabel(p.createdAt)}")
-                    Text("Last login: ${dateLabel(p.lastLoginAt)}")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        photo?.let { Image(it.asImageBitmap(), "Profile photo", Modifier.size(76.dp).clip(CircleShape), contentScale = ContentScale.Crop) }
+                            ?: IconTile(AppDestination.PROFILE.icon)
+                        Column(Modifier.weight(1f)) {
+                            Text("${p.firstName} ${p.lastName}", style = MaterialTheme.typography.headlineSmall)
+                            Text(p.role.name, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    HorizontalDivider()
+                    ValueLine("Account ID", readableId(p.id))
+                    ValueLine("Phone", p.phoneNumber)
+                    ValueLine("Access code", p.accessCode)
+                    Text("Created: ${dateLabel(p.createdAt)}", style = MaterialTheme.typography.bodySmall)
+                    Text("Last login: ${dateLabel(p.lastLoginAt)}", style = MaterialTheme.typography.bodySmall)
                     if (ProfileRules.canChangePhoto(p.role)) {
                         OrderFlowSecondaryButton("Upload profile photo", { picker.launch("image/*") }, enabled = !busy)
                         if (p.hasPhoto) OrderFlowSecondaryButton("Remove photo", { dialog = "photo" }, enabled = !busy)

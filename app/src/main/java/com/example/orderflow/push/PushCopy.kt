@@ -1,0 +1,25 @@
+package com.example.orderflow.push
+
+internal fun pushCopy(type: String?): Pair<String,String> = when(type) {
+    "NEW_ORDER" -> "New order available" to "A delivery order is ready to accept."
+    "ORDER_ACCEPTED" -> "Order accepted" to "A courier accepted an order."
+    "ORDER_RELEASED" -> "Order released" to "An order is available again."
+    "ORDER_DELIVERED" -> "Order delivered" to "A delivery was completed."
+    "ORDER_CANCELLED" -> "Order cancelled" to "An order was cancelled."
+    "ORDER_UPDATED" -> "Order updated" to "Review the changed order in OrderFlow."
+    "DELIVERY_STARTED" -> "Delivery started" to "An order is on the way."
+    "PAYMENT_RECEIVED" -> "Payment received" to "A customer payment was recorded."
+    "EARNING_RECEIVED" -> "Earnings received" to "New courier earnings were recorded."
+    "WITHDRAWAL_REQUESTED" -> "Withdrawal requested" to "A new withdrawal request is available."
+    "WITHDRAWAL_SCHEDULED" -> "Withdrawal scheduled" to "A withdrawal meeting was scheduled."
+    "WITHDRAWAL_RESCHEDULE_REQUESTED" -> "Reschedule requested" to "A meeting change was requested."
+    "WITHDRAWAL_RESCHEDULED" -> "Meeting rescheduled" to "The withdrawal meeting was changed."
+    "WITHDRAWAL_AWAITING_CONFIRMATION" -> "Withdrawal confirmation" to "A withdrawal is awaiting confirmation."
+    "WITHDRAWAL_COMPLETED" -> "Withdrawal completed" to "A withdrawal was completed."
+    "WITHDRAWAL_REJECTED" -> "Withdrawal rejected" to "A withdrawal request was rejected."
+    "WITHDRAWAL_CANCELLED" -> "Withdrawal cancelled" to "A withdrawal request was cancelled."
+    "CASH_SETTLEMENT_CONFIRMED" -> "Settlement confirmed" to "A settlement was confirmed."
+    "PAYMENT_ISSUE" -> "Payment issue reported" to "Review the payment issue in OrderFlow."
+    "PAYMENT_ISSUE_DECISION" -> "Payment issue decision" to "The manager has reviewed a payment issue."
+    else -> "OrderFlow update" to "Open OrderFlow to view the latest update."
+}

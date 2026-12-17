@@ -59,6 +59,7 @@ fun CourierListScreen() {
         viewModel.refresh()
     }
 
+    com.example.orderflow.ui.navigation.ReportDetail(selectedCourierId != null)
     val selectedId = selectedCourierId
 
     if (selectedId != null) {
@@ -512,6 +513,7 @@ private fun CourierListCard(
 
             ) {
 
+                Text(readableId(courier.id),style=MaterialTheme.typography.labelSmall)
                 Text(
 
                     text = courier.fullName,
@@ -567,41 +569,5 @@ internal fun CourierStatusLabel(
     accountStatus: CourierAccountStatus
 ) {
 
-    Surface(
-
-        shape = MaterialTheme.shapes.small,
-
-        color = if (accountStatus == CourierAccountStatus.ACTIVE) {
-
-            MaterialTheme.colorScheme.primaryContainer
-
-        } else {
-
-            MaterialTheme.colorScheme.surfaceVariant
-        }
-
-    ) {
-
-        Text(
-
-            text = accountStatus.name.lowercase().replaceFirstChar { it.uppercase() },
-
-            color = if (accountStatus == CourierAccountStatus.ACTIVE) {
-
-                MaterialTheme.colorScheme.onPrimaryContainer
-
-            } else {
-
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-
-            modifier = Modifier.padding(
-                horizontal = 10.dp,
-                vertical = 4.dp
-            ),
-
-            style =
-                MaterialTheme.typography.labelMedium
-        )
-    }
+    com.example.orderflow.ui.components.OrderStatusChip(accountStatus.name)
 }

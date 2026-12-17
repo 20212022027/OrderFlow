@@ -30,14 +30,14 @@ enum class AppDestination(
         "products",
         "Products",
         "Products",
-        Icons.Default.ShoppingCart
+        DestinationIcons.Package
     ),
 
     COURIERS(
         "couriers",
         "Couriers",
         "Couriers",
-        Icons.Default.Person
+        DestinationIcons.Truck
     ),
 
     MANAGER_WALLETS(
@@ -51,7 +51,7 @@ enum class AppDestination(
         "manager_withdrawals",
         "Withdrawal Requests",
         "Withdrawals",
-        Icons.Default.AccountBox
+        Icons.Default.DateRange
     ),
 
     AVAILABLE_ORDERS(
@@ -65,21 +65,21 @@ enum class AppDestination(
         "courier_orders",
         "My Orders",
         "My Orders",
-        Icons.AutoMirrored.Filled.List
+        Icons.Default.CheckCircle
     ),
 
     WALLET(
         "wallet",
         "Wallet",
         "Wallet",
-        Icons.Default.AccountBox
+        DestinationIcons.Wallet
     ),
 
     COURIER_WITHDRAWALS(
         "courier_withdrawals",
         "My Withdrawals",
         "Withdrawals",
-        Icons.Default.AccountBox
+        Icons.Default.Send
     ),
 
     NOTIFICATIONS(
@@ -93,12 +93,15 @@ enum class AppDestination(
         "profile",
         "Profile",
         "Profile",
-        Icons.Default.Person
+        Icons.Default.AccountCircle
     ),
 
-    CUSTOMERS("customers", "Customers", "Customers", Icons.Default.Person),
-    FINANCIAL_HISTORY("financial_history", "Financial History", "History", Icons.Default.AccountBox),
-    ANALYTICS("analytics", "Advanced Analytics", "Analytics", Icons.AutoMirrored.Filled.List),
+    MANAGERS("managers", "Managers", "Managers", Icons.Default.Person),
+    CUSTOMERS("customers", "Customers", "Customers", Icons.Default.Phone),
+    FINANCIAL_HISTORY("financial_history", "Financial History", "History", DestinationIcons.Receipt),
+    ANALYTICS("analytics", "Advanced Analytics", "Analytics", DestinationIcons.Chart),
+
+    CSV_TRANSFER("csv_transfer", "CSV Import / Export", "CSV", DestinationIcons.File),
 
     MORE(
         "more",

@@ -25,8 +25,8 @@ fun OrderStatusChip(
 
             "AVAILABLE" -> Triple(
                 "Available",
-                colors.secondaryContainer,
-                colors.onSecondaryContainer
+                colors.primaryContainer,
+                colors.onPrimaryContainer
             )
 
             "ACCEPTED" -> Triple(
@@ -35,20 +35,20 @@ fun OrderStatusChip(
                 colors.onPrimaryContainer
             )
 
-            "ON_THE_WAY" -> Triple(
-                "On the way",
+            "ON_THE_WAY", "PENDING", "PROCESSING", "SCHEDULED", "AWAITING_CONFIRMATION", "RESCHEDULE_REQUESTED" -> Triple(
+                normalizedStatus.lowercase(Locale.ROOT).replace('_', ' ').replaceFirstChar { it.uppercase() },
                 statusColors.warningContainer,
                 statusColors.warning
             )
 
-            "DELIVERED" -> Triple(
-                "Delivered",
+            "DELIVERED", "COMPLETED", "ACTIVE", "PAID" -> Triple(
+                normalizedStatus.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() },
                 statusColors.successContainer,
                 statusColors.success
             )
 
-            "CANCELLED" -> Triple(
-                "Cancelled",
+            "CANCELLED", "REJECTED", "SUSPENDED" -> Triple(
+                normalizedStatus.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() },
                 colors.errorContainer,
                 colors.onErrorContainer
             )

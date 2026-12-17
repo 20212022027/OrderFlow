@@ -23,6 +23,7 @@ import com.example.orderflow.domain.model.CourierInfo
 import com.example.orderflow.domain.model.CourierAccountStatus
 import com.example.orderflow.ui.components.*
 import com.example.orderflow.ui.theme.OrderFlowSpacing
+import com.example.orderflow.utils.DisplayDateTime
 
 @Composable
 fun CourierDetailsScreen(
@@ -112,13 +113,6 @@ fun CourierDetailsScreen(
 
         ) {
 
-            TextButton(
-                onClick = ::leave,
-                enabled = canLeave
-            ) {
-
-                Text("Back")
-            }
 
             Text(
 
@@ -187,14 +181,6 @@ fun CourierDetailsScreen(
 
                     description =
                         "This courier account could not be found."
-                )
-
-                OrderFlowSecondaryButton(
-
-                    text = "Back to Couriers",
-
-                    onClick = ::leave,
-                    enabled = canLeave
                 )
 
             } else {
@@ -393,16 +379,16 @@ private fun CourierAccountInformationCard(
             )
         }
 
-        CourierInformationField("Created At", courier.createdAt ?: "Unknown")
-        CourierInformationField("Last Login", courier.lastLoginAt ?: "No recorded login")
-        if (courier.archivedAt != null) CourierInformationField("Archived At", courier.archivedAt)
+        CourierInformationField("Created At", DisplayDateTime.dateTimeText(courier.createdAt, missing = "Unknown"))
+        CourierInformationField("Last Login", DisplayDateTime.dateTimeText(courier.lastLoginAt, missing = "No recorded login"))
+        if (courier.archivedAt != null) CourierInformationField("Archived At", DisplayDateTime.dateTimeText(courier.archivedAt))
         HorizontalDivider()
 
         CourierInformationField(
 
             label = "Courier ID",
 
-            value = courier.id
+            value = readableId(courier.id)
         )
     }
 }

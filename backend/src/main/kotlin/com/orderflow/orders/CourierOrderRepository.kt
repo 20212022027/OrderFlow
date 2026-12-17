@@ -38,7 +38,7 @@ class CourierOrderRepository(
                 )
                 SELECT
                     o.id,
-                    o.order_number,
+                    o.display_id AS order_number,
                     o.courier_reward,
                     o.created_at,
                     o.scheduled_delivery_at,
@@ -55,7 +55,7 @@ class CourierOrderRepository(
                     ON i.order_id = o.id
                 GROUP BY
                     o.id,
-                    o.order_number,
+                    o.display_id,
                     o.courier_reward,
                     o.created_at,
                     o.scheduled_delivery_at

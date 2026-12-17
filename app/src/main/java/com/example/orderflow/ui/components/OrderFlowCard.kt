@@ -2,6 +2,8 @@
 package com.example.orderflow.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -14,7 +16,7 @@ fun OrderFlowCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
 
-    Card(
+    OutlinedCard(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
 
@@ -25,6 +27,7 @@ fun OrderFlowCard(
                 MaterialTheme.colorScheme.onSurface
         ),
 
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(
             defaultElevation =
                 OrderFlowDimensions.CardElevation
@@ -36,7 +39,7 @@ fun OrderFlowCard(
                 OrderFlowSpacing.Large
             ),
             verticalArrangement = Arrangement.spacedBy(
-                OrderFlowSpacing.Medium
+                OrderFlowSpacing.Small
             ),
             content = content
         )

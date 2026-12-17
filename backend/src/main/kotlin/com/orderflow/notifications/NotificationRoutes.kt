@@ -53,6 +53,9 @@ fun Application.configureNotificationRoutes() {
         return
     }
 
+    configurePushRoutes(dataSource)
+    startFcmPushDispatcher(dataSource)
+
     val repository =
         NotificationRepository(dataSource)
 

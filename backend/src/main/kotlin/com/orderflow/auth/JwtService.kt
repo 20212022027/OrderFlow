@@ -27,7 +27,8 @@ class JwtService(secret: ByteArray) {
     fun createToken(
         userId: UUID,
         mustChangePassword: Boolean,
-        authVersion: Long
+        authVersion: Long,
+        sessionId: String = UUID.randomUUID().toString()
     ): String {
 
         require(authVersion >= 0) {
@@ -40,6 +41,7 @@ class JwtService(secret: ByteArray) {
             .withIssuer(issuer)
             .withAudience(audience)
             .withSubject(userId.toString())
+            .withClaim("sid", sessionId)
             .withClaim(
                 "must_change_password",
                 mustChangePassword

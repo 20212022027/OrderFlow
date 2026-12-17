@@ -89,7 +89,7 @@ fun Application.configureManagerOrderRoutes() {
                 }
 
                 val orders = repository.findManagerOrders(
-                    managerId = manager.id,
+                    managerId = manager.scopeId,
                     status = status,
                     limit = limit,
                     offset = offset
@@ -125,7 +125,7 @@ fun Application.configureManagerOrderRoutes() {
                 }
 
                 val order = repository.findManagerOrderById(
-                    managerId = manager.id,
+                    managerId = manager.scopeId,
                     orderId = orderId
                 )
 

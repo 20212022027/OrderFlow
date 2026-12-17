@@ -107,7 +107,7 @@ class PaymentRepository(
                     SELECT status
                     FROM orders
                     WHERE id = ?
-                      AND $ownerColumn = ?
+                      AND $ownerColumn = ${if (userRole == UserRole.MANAGER) "orderflow_scope(?)" else "?"}
                     FOR UPDATE
                 """.trimIndent()
 

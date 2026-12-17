@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.orderflow.domain.model.*
 import com.example.orderflow.domain.repository.ManagerFinanceRepository
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 internal class ManagerFinanceViewModel(private val finance: ManagerFinanceRepository, val managerId: String) : ViewModel() {
     var busy by mutableStateOf(false); private set
@@ -22,11 +23,19 @@ internal class ManagerFinanceViewModel(private val finance: ManagerFinanceReposi
     var detail by mutableStateOf<ManagerWithdrawal?>(null); private set
     var courierId by mutableStateOf<String?>(null); private set
 
+    private var pollJob: Job? = null
     private fun run(block: suspend () -> Unit) {
         if (busy) return
+        pollJob?.cancel()
         busy = true; error = null; message = null
         viewModelScope.launch { try { block() } finally { busy = false } }
     }
+    fun pollWallets(){if(pollJob?.isActive==true||busy||offset!=0)return;pollJob=viewModelScope.launch{try{when(val r=finance.getWallets(limit = 50, offset = offset)){is ApiResult.Success->{wallets=r.data;loaded=true;hasNext=wallets.size==50};is ApiResult.Failure->if(r.statusCode in setOf(401,403)){wallets=emptyList();loaded=false;error=r.message}}}finally{}}}
+    fun pollWithdrawals(){if(pollJob?.isActive==true||busy||offset!=0)return;pollJob=viewModelScope.launch{try{
+        val id=selectedId
+        if(id==null)when(val r=finance.getWithdrawals(status,method,courierId,50,offset)){is ApiResult.Success->{withdrawals=r.data;loaded=true;hasNext=withdrawals.size==50};is ApiResult.Failure->if(r.statusCode in setOf(401,403)){withdrawals=emptyList();loaded=false;error=r.message}}
+        else when(val r=finance.getWithdrawal(id)){is ApiResult.Success->detail=r.data;is ApiResult.Failure->if(r.statusCode in setOf(401,403,404)){detail=null;error=r.message}}
+    }finally{}}}
     fun loadWallets(newOffset: Int = offset) {
         if (busy) return
         offset = newOffset.coerceAtLeast(0)

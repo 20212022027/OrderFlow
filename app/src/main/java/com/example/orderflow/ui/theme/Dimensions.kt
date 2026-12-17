@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.dp
 
 object OrderFlowDimensions {
 
-    val ButtonHeight = 52.dp
+    val ButtonHeight = 48.dp
 
     val TextFieldHeight = 56.dp
 
@@ -23,7 +23,7 @@ object OrderFlowDimensions {
 
     val ProductImageSize = 80.dp
 
-    val CardElevation = 2.dp
+    val CardElevation = 1.dp
 
     val BorderWidth = 1.dp
 }

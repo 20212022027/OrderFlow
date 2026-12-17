@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.orderflow.utils.DisplayDateTime
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -15,6 +16,7 @@ import com.example.orderflow.OrderFlowApplication
 import com.example.orderflow.domain.model.*
 import com.example.orderflow.ui.components.*
 import com.example.orderflow.ui.theme.OrderFlowSpacing
+import com.example.orderflow.ui.navigation.AppDestination
 
 @Composable
 private fun financeModel(managerId: String, key: String): ManagerFinanceViewModel {
@@ -30,6 +32,7 @@ fun ManagerWalletsScreen(managerId: String, onBusyChanged: (Boolean) -> Unit = {
     val vm = financeModel(managerId, "manager-wallets")
     var selectedCourier by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = selectedCourier
+    if (selected == null) com.example.orderflow.ui.navigation.ReportDetail(false)
     if (selected != null) {
         ManagerWithdrawalsScreen(managerId, selected, onBackToWallets = { selectedCourier = null; vm.loadWallets() }, onBusyChanged = onBusyChanged)
         return
@@ -39,25 +42,27 @@ fun ManagerWalletsScreen(managerId: String, onBusyChanged: (Boolean) -> Unit = {
     BackHandler(enabled = vm.busy) {}
     var search by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(vm) { vm.loadWallets() }
+    ForegroundRefresh(5_000, true, vm::pollWallets)
     OperationsColumn {
-        Text("Courier Wallets", style = MaterialTheme.typography.headlineSmall)
         OrderFlowSecondaryButton("Refresh wallets", { vm.loadWallets() }, enabled = !vm.busy)
         OperationFeedback(vm.busy, vm.error, vm.message)
         OrderFlowTextField(search, { search = it }, "Search current page")
         val filtered = vm.wallets.filter { it.courierName.contains(search.trim(), true) || it.wallet.courierId.contains(search.trim(), true) }
         if (vm.loaded && filtered.isEmpty()) OrderFlowEmptyState("No wallets", "No matching wallets on this page.")
-        filtered.forEach { item ->
+        filtered.forEach { item -> key(item.wallet.id) {
             OrderFlowCard {
-                Text(item.courierName, style = MaterialTheme.typography.titleLarge)
-                Text("Courier ID: ${item.wallet.courierId}")
-                Text("Total earnings: ${money(item.wallet.totalEarnings)}")
-                Text("Total withdrawn: ${money(item.wallet.totalWithdrawn)}")
-                Text("Balance: ${money(item.wallet.balance)}")
-                Text("Reserved: ${money(item.wallet.reservedBalance)}")
-                Text("Available: ${money(item.wallet.availableBalance)}")
+                FinanceHeading(item.courierName, AppDestination.WALLET.icon, readableId(item.wallet.courierId))
+                MoneyHero("Available balance · USD", money(item.wallet.availableBalance))
+                ValueLine("Total earnings", money(item.wallet.totalEarnings))
+                ValueLine("Total withdrawn", money(item.wallet.totalWithdrawn))
+                ValueLine("Reserved", money(item.wallet.reservedBalance))
+                FinanceDisclosure("Wallet details") {
+                    ValueLine("Wallet ID", readableId(item.wallet.id))
+                    ValueLine("Balance before reservations", money(item.wallet.balance))
+                }
                 OrderFlowSecondaryButton("View withdrawals", { selectedCourier = item.wallet.courierId }, enabled = !vm.busy)
             }
-        }
+        } }
         PageButtons(vm.offset, vm.hasNext, vm.busy) { vm.loadWallets(it) }
     }
 }
@@ -65,9 +70,11 @@ fun ManagerWalletsScreen(managerId: String, onBusyChanged: (Boolean) -> Unit = {
 @Composable
 fun ManagerWithdrawalsScreen(managerId: String, initialCourierId: String? = null, onBackToWallets: (() -> Unit)? = null, onBusyChanged: (Boolean) -> Unit = {}) {
     val vm = financeModel(managerId, "manager-withdrawals-${initialCourierId ?: "all"}")
+    com.example.orderflow.ui.navigation.ReportDetail(vm.selectedId != null || onBackToWallets != null)
     SideEffect { onBusyChanged(vm.busy) }
     DisposableEffect(vm) { onDispose { onBusyChanged(false) } }
     LaunchedEffect(vm) { if (vm.selectedId == null) vm.loadWithdrawals(newCourier = initialCourierId) }
+    ForegroundRefresh(5_000, vm.selectedId==null, vm::pollWithdrawals)
     BackHandler(enabled = vm.selectedId != null || onBackToWallets != null || vm.busy) {
         if (!vm.busy) {
             if (vm.selectedId != null) vm.loadWithdrawals()
@@ -76,8 +83,7 @@ fun ManagerWithdrawalsScreen(managerId: String, initialCourierId: String? = null
     }
     key(vm.selectedId) {
         OperationsColumn {
-            if (vm.selectedId != null) OrderFlowSecondaryButton("Back to withdrawals", { vm.loadWithdrawals() }, enabled = !vm.busy)
-            else if (onBackToWallets != null) OrderFlowSecondaryButton("Back to wallets", onBackToWallets, enabled = !vm.busy)
+
             OperationFeedback(vm.busy, vm.error, vm.message)
             val id = vm.selectedId
             if (id == null) WithdrawalList(vm) else {
@@ -91,23 +97,24 @@ fun ManagerWithdrawalsScreen(managerId: String, initialCourierId: String? = null
 @Composable
 private fun WithdrawalList(vm: ManagerFinanceViewModel) {
     var search by rememberSaveable { mutableStateOf("") }
-    Text("Withdrawal Requests", style = MaterialTheme.typography.headlineSmall)
-    vm.courierId?.let { Text("Courier ID: $it") }
+    vm.courierId?.let { Text("Courier ID: ${readableId(it)}") }
     OrderFlowSecondaryButton("Refresh withdrawals", { vm.loadWithdrawals() }, enabled = !vm.busy)
     FilterRow(listOf<WithdrawalStatus?>(null) + WithdrawalStatus.entries, vm.status, !vm.busy, { it?.name ?: "ALL STATUSES" }) { vm.loadWithdrawals(newStatus = it, newOffset = 0) }
     FilterRow(listOf<WithdrawalMethod?>(null) + WithdrawalMethod.entries, vm.method, !vm.busy, { it?.name ?: "ALL METHODS" }) { vm.loadWithdrawals(newMethod = it, newOffset = 0) }
     OrderFlowTextField(search, { search = it }, "Search current page")
-    val filtered = vm.withdrawals.filter { it.courierName.contains(search.trim(), true) || it.withdrawal.id.contains(search.trim(), true) }
+    val labels = vm.withdrawals.associate { it.withdrawal.id to readableId(it.withdrawal.id) }
+    val filtered = vm.withdrawals.filter { it.courierName.contains(search.trim(), true) || labels[it.withdrawal.id].orEmpty().contains(search.trim(), true) }
     if (vm.loaded && filtered.isEmpty()) OrderFlowEmptyState("No withdrawals", "No matching requests on this page.")
-    filtered.forEach { item ->
+    filtered.forEach { item -> key(item.withdrawal.id) {
         OrderFlowCard {
-            Text(item.courierName, style = MaterialTheme.typography.titleLarge)
-            Text("${money(item.withdrawal.amount)} · ${item.withdrawal.method.name}")
+            FinanceHeading(item.courierName, AppDestination.MANAGER_WITHDRAWALS.icon, labels[item.withdrawal.id].orEmpty())
+            Text(money(item.withdrawal.amount), style = MaterialTheme.typography.headlineMedium)
             OrderStatusChip(item.withdrawal.status.name)
-            Text(dateLabel(item.withdrawal.createdAt))
+            ValueLine("Method", withdrawalMethodLabel(item.withdrawal.method))
+            FinanceCaption(dateLabel(item.withdrawal.createdAt))
             OrderFlowSecondaryButton("Withdrawal details", { vm.open(item.withdrawal.id) }, enabled = !vm.busy)
         }
-    }
+    } }
     PageButtons(vm.offset, vm.hasNext, vm.busy) { vm.loadWithdrawals(newOffset = it) }
 }
 
@@ -116,32 +123,22 @@ private fun WithdrawalDetailsContent(vm: ManagerFinanceViewModel, item: ManagerW
     val w = item.withdrawal
     var action by remember(w.id, w.status) { mutableStateOf<WithdrawalAction?>(null) }
     var showTransferDetails by remember(w.id) { mutableStateOf(false) }
-    OrderFlowCard {
-        Text(item.courierName, style = MaterialTheme.typography.titleLarge)
-        Text("Request ID: ${w.id}")
-        Text("Amount: ${money(w.amount)}")
-        Text("Method: ${w.method.name}")
-        OrderStatusChip(w.status.name)
-        Text("Created: ${dateLabel(w.createdAt)}")
-        Text("Scheduled: ${dateLabel(w.scheduledAt)}")
-        Text("Meeting location: ${w.meetingLocation ?: "—"}")
-        Text("Manager note: ${w.managerNote.ifBlank { "—" }}")
-        Text("Reschedule reason: ${w.rescheduleReason ?: "—"}")
-        Text("Rejection reason: ${w.rejectionReason ?: "—"}")
-        Text("Manager confirmed: ${dateLabel(w.managerConfirmedAt)}")
-        Text("Courier confirmed: ${dateLabel(w.courierConfirmedAt)}")
-        Text("Completed: ${dateLabel(w.completedAt)}")
-        if (w.method == WithdrawalMethod.BANK_TRANSFER && !w.transferDetails.isNullOrBlank()) {
+    ForegroundRefresh(5_000, action==null, vm::pollWithdrawals)
+    WithdrawalOverview(w, item.courierName, readableId(w.id))
+    WithdrawalMeetingCard(w)
+    if (w.method == WithdrawalMethod.BANK_TRANSFER && !w.transferDetails.isNullOrBlank()) {
+        FinanceSection("Bank transfer") {
             OrderFlowSecondaryButton(if (showTransferDetails) "Hide transfer details" else "Show transfer details", { showTransferDetails = !showTransferDetails })
             if (showTransferDetails) Text(w.transferDetails ?: "Not provided")
         }
     }
+    WithdrawalConfirmationCard(w)
     val actions = ManagerOperationRules.withdrawalActions(w, vm.managerId)
-    if (w.status == WithdrawalStatus.AWAITING_CONFIRMATION) Text("Waiting for the courier to confirm receipt.")
+    if (w.status == WithdrawalStatus.AWAITING_CONFIRMATION) OrderFlowMessage("Waiting for the courier to confirm receipt.", OrderFlowMessageType.INFO)
     if (actions.isNotEmpty()) OrderFlowCard {
         Text("Actions", style = MaterialTheme.typography.titleLarge)
         actions.forEach { option -> OrderFlowSecondaryButton(option.label, { action = option }, enabled = !vm.busy) }
-        Text("Payments are handled outside the app. Confirm only after money has actually been sent or handed over.")
+        FinanceCaption("Payments are handled outside the app. Confirm only after money has actually been sent or handed over.")
     }
     action?.let { selected ->
         WithdrawalActionDialog(w, selected, { action = null }) { meeting, reason ->
@@ -165,8 +162,7 @@ private fun WithdrawalActionDialog(w: WithdrawalRequest, action: WithdrawalActio
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(OrderFlowSpacing.Small)) {
                 Text("${money(w.amount)} · ${w.method.name}")
                 if (requiresMeeting) {
-                    OrderFlowTextField(date, { date = it }, "Future date (ISO with offset)")
-                    Text("Example: ${futureExample()}")
+                    ValueLine("Meeting date and time", DisplayDateTime.dateTimeText(date))
                     FutureDatePicker(date) { date = it }
                     OrderFlowSecondaryButton("Set tomorrow", { date = futureExample() })
                     OrderFlowTextField(location, { location = it }, "Meeting location (optional)")

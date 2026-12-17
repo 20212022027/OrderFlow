@@ -1,9 +1,8 @@
-
 # OrderFlow
 
 ![Backend CI](https://github.com/20212022027/OrderFlow/actions/workflows/backend-ci.yml/badge.svg?branch=main)
 
-OrderFlow is an order and courier management system designed to simplify order processing, delivery tracking, payment registration, courier earnings, and withdrawal management.
+OrderFlow is a native Android order and courier management system with a Kotlin/Ktor REST backend, PostgreSQL persistence, and a Docker Compose observability stack. It supports the workflow from product and customer registration to delivery, payment recording, courier earnings and withdrawal confirmation.
 
 The project was developed as part of the Software Deployment and Maintenance (ESOF401) course.
 
@@ -15,12 +14,16 @@ OrderFlow supports two primary user roles:
 
 - Create and manage courier accounts.
 - Create and manage products.
-- Create and manage customer orders.
+- Manage customers and their order history.
+- Create, edit and manage orders, including self pickup and prepaid delivery.
+- Owner-only staff manager administration.
+- Upload product and profile photos.
+- Review financial history and analytics; import products/customers and export CSV reports.
 - Track delivery status.
 - Register customer payments.
 - Monitor courier wallets.
 - Manage withdrawal requests.
-- Receive notifications.
+- Receive in-app notifications and optional Firebase push alerts.
 
 ### Courier
 
@@ -31,7 +34,7 @@ OrderFlow supports two primary user roles:
 - View delivery history.
 - Track earnings and wallet balance.
 - Request withdrawals.
-- Receive notifications.
+- Receive in-app notifications and optional Firebase push alerts.
 
 ## 2. Technology Stack
 
@@ -55,12 +58,16 @@ OrderFlow supports two primary user roles:
 | Loki | Centralized log storage |
 | Grafana Alloy | Container log collection |
 | Logback | Structured JSON logging |
+| Retrofit / OkHttp | Android REST client |
+| Firebase Cloud Messaging (optional) | Remote notification transport |
 
 ## 3. System Architecture
 
 ```mermaid
 flowchart TD
-    A["Android Application - API integration pending"] -.-> B["Ktor Backend API"]
+    A["Android / Jetpack Compose"] -->|"REST / JWT"| B["Ktor Backend API"]
+    B -.->|"Optional FCM HTTP v1"| I["Firebase Cloud Messaging"]
+    I -.->|"Push alerts"| A
     B --> C["PostgreSQL"]
     B --> D["Application Logs"]
     E["Prometheus"] -->|"Scrape /metrics"| B
@@ -70,7 +77,7 @@ flowchart TD
     H -->|"Query logs"| G
 ```
 
-The backend provides REST API endpoints and communicates with PostgreSQL. Flyway manages database schema migrations.
+The Android app consumes authenticated REST endpoints. The backend communicates with PostgreSQL. Flyway manages database schema migrations.
 
 Prometheus collects application metrics, while Grafana Alloy collects backend container logs and forwards them to Loki.
 
@@ -189,6 +196,23 @@ docker compose down
 Do not use `docker compose down -v` unless permanent deletion of stored data is intended.
 
 
+### Android demonstration
+
+Use Android Studio with the SDK required by `app/build.gradle.kts` (compile/target SDK 37, minimum SDK 26). The debug build defaults to `http://10.0.2.2:8080/` for the standard Android emulator. For a USB-connected device or emulator using ADB reverse, build with:
+
+```powershell
+.\gradlew.bat :app:assembleDebug '-PorderflowDebugBaseUrl=http://127.0.0.1:8080/'
+adb devices
+adb -s DEVICE_SERIAL reverse tcp:8080 tcp:8080
+adb -s DEVICE_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Replace `DEVICE_SERIAL` with an authorized device ID. Keep the backend running. Grant local-network access if requested. Use separate manager and courier accounts for demonstrating the workflow. The release backend URL is intentionally unconfigured; this is a local academic demonstration, not a public production APK.
+
+### Optional Firebase notifications
+
+Create a Firebase project and register the Android application ID `com.example.orderflow`. Put its client configuration in `app/google-services.json` locally. Enable Cloud Messaging and store the server service-account JSON outside the repository and Docker build context. For a local Compose override, mount that file read-only and set `ORDERFLOW_FIREBASE_CREDENTIALS` to its path inside the container. The non-root backend user must be able to read it. Both configurations must belong to the same Firebase project. Never publish credentials or the local override. Without Firebase credentials the backend and in-app notification history still operate; remote push delivery is best effort and depends on device permissions, Google Play services, connectivity and a valid session.
+
 ### Initial Manager Account
 
 Manager account bootstrapping is disabled by default.
@@ -306,6 +330,8 @@ The services are configured for local development and demonstration.
 
 ## 7. Backend API
 
+See [API documentation](docs/API.md) for request examples, newer routes and financial rules. The tables below are a selected overview.
+
 ### System Endpoints
 
 | Method | Endpoint | Description |
@@ -371,19 +397,20 @@ The database supports:
 
 Flyway automatically applies versioned database migrations during backend initialization.
 
-The project contains 11 versioned database migrations.
+The final database schema is V021 (21 versioned migrations). V018 adds customers and reporting, V019 readable IDs and staff management, V020 push transport, and V021 product photos and order updates. UUIDs remain internal identifiers.
 
 Financial amounts are stored as integer values representing cents to avoid floating-point rounding errors.
 
 ## 9. Automated Testing
 
-The backend includes 17 automated tests.
+Final local verification (17 December 2026): all 228 automated tests passed and the Android debug APK built successfully.
 
 | Test Category | Tests |
 |---|---:|
 | Unit and backend tests | 10 |
-| PostgreSQL integration tests | 7 |
-| Total | 17 |
+| PostgreSQL integration tests | 15 |
+| Android JVM unit tests | 203 |
+| Total | 228 |
 
 Integration tests cover:
 
@@ -394,6 +421,9 @@ Integration tests cover:
 - Wallet operations
 - Notifications
 - Courier order management
+- Courier account lifecycle and staff management (within the integration suite)
+
+The Android suite covers business rules, view models, navigation, CSV, reward limits, notification read state, timestamp formatting and financial timeline logic. Device UI checks were performed manually. FCM end-to-end delivery and final instrumentation tests are not established by these automated results.
 
 ### Run Unit Tests Locally
 
@@ -420,7 +450,15 @@ backend/build/reports/tests/test/index.html
 
 Integration tests require a dedicated PostgreSQL test database named `orderflow_test`.
 
-Never run integration tests against the primary application database.
+Never run integration tests against the primary application database. The CI workflow shows the isolated database setup and integration-test flags.
+
+Android tests and debug build from the repository root (Windows):
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+The APK is at `app/build/outputs/apk/debug/app-debug.apk`. Firebase configuration is optional for building and testing; in-app notifications do not depend on it. The current GitHub Actions workflow runs backend tests and Docker smoke tests, not Android tests.
 
 ## 10. CI Pipeline
 
@@ -571,6 +609,8 @@ The project implements several security measures:
 
 Passwords, JWT signing keys, and other confidential credentials must never be committed to the repository.
 
+Local Firebase configuration, `.env`, `local.properties`, and `docker-compose.override.yml` must remain outside publication. Authenticated requests enforce account state and token version; Android stores session credentials using Android Keystore-backed encryption. Active-session renewal is online and does not rely on background polling.
+
 The current Docker Compose configuration is intended for local development and academic demonstration.
 
 Production deployment requires additional security hardening, HTTPS, backup policies, restricted infrastructure permissions, and operational configuration.
@@ -578,6 +618,13 @@ Production deployment requires additional security hardening, HTTPS, backup poli
 ## 14. Project Status
 
 ### Completed
+
+- Android-to-backend integration with Manager and Courier interfaces
+- Owner and staff manager accounts, customers, readable IDs
+- Product photos, CSV import/export, financial history and analytics
+- Order item and reward editing before delivery starts; reward cap 20%
+- Foreground automatic refresh, light/dark themes and Google Maps address links
+- Optional Firebase transport and event-specific alerts (full device delivery not confirmed)
 
 - Backend REST API
 - Authentication and authorization
@@ -597,10 +644,10 @@ Production deployment requires additional security hardening, HTTPS, backup poli
 
 ### Future Development
 
-- Complete Android-to-backend integration
+- Full offline operation and synchronization (deferred)
 - Production deployment
 - HTTPS configuration
-- Push notifications
+- Further end-to-end Firebase delivery and Android instrumentation verification
 - Automated alerting
 - Additional security hardening
 - Automated database backups
@@ -614,4 +661,4 @@ Production deployment requires additional security hardening, HTTPS, backup poli
 
 **Project Topic:** From Code to Production
 
-This project demonstrates software containerization, automated testing, continuous integration, monitoring, observability, and centralized logging.
+This project demonstrates software containerization, automated testing, continuous integration, monitoring, observability, and centralized logging. AI assistance was used during implementation, debugging, test preparation and documentation; the student reviewed and manually tested the application. Real account credentials and demonstration database contents must remain outside the repository.

@@ -87,7 +87,7 @@ class WithdrawalRescheduleRepository(
                         reschedule_reason
                     FROM withdrawal_requests
                     WHERE id = ?
-                      AND $ownerColumn = ?
+                      AND $ownerColumn = ${if (role == UserRole.MANAGER) "orderflow_scope(?)" else "?"}
                       AND method = 'CASH'
                       AND manager_confirmed_at IS NULL
                       AND courier_confirmed_at IS NULL

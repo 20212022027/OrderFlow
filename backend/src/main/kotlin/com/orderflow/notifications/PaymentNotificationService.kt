@@ -24,13 +24,13 @@ object PaymentNotificationService {
             WITH recipient AS (
                 SELECT
                     CASE
-                        WHEN manager_id = ? THEN courier_id
+                        WHEN manager_id = orderflow_scope(?) THEN courier_id
                         ELSE manager_id
                     END AS user_id
                 FROM orders
                 WHERE id = ?
                   AND (
-                      manager_id = ?
+                      manager_id = orderflow_scope(?)
                       OR courier_id = ?
                   )
             )

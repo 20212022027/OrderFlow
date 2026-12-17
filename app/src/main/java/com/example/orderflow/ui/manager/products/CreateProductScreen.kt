@@ -136,21 +136,6 @@ fun CreateProductScreen(
         )
     ) {
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-
-            verticalAlignment =
-                Alignment.CenterVertically
-        ) {
-
-            TextButton(
-                onClick = { requestBack() },
-                enabled = !state.isSaving
-            ) {
-
-                Text("Back")
-            }
-        }
 
         Text(
             text = "Add Product",
@@ -307,24 +292,7 @@ internal fun ProductFormFields(
         singleLine = false
     )
 
-    OrderFlowTextField(
-        value = form.imageUrl,
-
-        onValueChange = { value ->
-
-            onFormChange {
-                it.copy(imageUrl = value)
-            }
-        },
-
-        label = "Image URL",
-
-        enabled = enabled,
-
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Uri
-        )
-    )
+    Text("Save the product, then add or change its photo in Product Details.", style = MaterialTheme.typography.bodySmall)
 
     Text(
         text = "* Required fields",

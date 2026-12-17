@@ -20,7 +20,7 @@ class PaymentSummaryRepository(
             val accessCondition = when (userRole) {
 
                 UserRole.MANAGER ->
-                    "o.manager_id = ?"
+                    "o.manager_id = orderflow_scope(?)"
 
                 UserRole.COURIER ->
                     """

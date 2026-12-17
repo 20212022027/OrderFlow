@@ -40,7 +40,8 @@ data class ProductResponse(
     val description: String,
     val price: Long,
     val imageUrl: String?,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val photoUpdatedAt: String? = null
 )
 
 private fun ProductRecord.toResponse(): ProductResponse {
@@ -52,7 +53,8 @@ private fun ProductRecord.toResponse(): ProductResponse {
         description = description,
         price = price,
         imageUrl = imageUrl,
-        isActive = isActive
+        isActive = isActive,
+        photoUpdatedAt = photoUpdatedAt
     )
 }
 
@@ -65,6 +67,7 @@ fun Application.configureProductRoutes() {
         return
     }
 
+    configureProductPhotoRoutes(dataSource)
     val repository = ProductRepository(dataSource)
 
     routing {

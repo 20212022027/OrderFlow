@@ -8,5 +8,6 @@ data class Product(
     val description: String = "",
     val price: Long,
     val imageUrl: String? = null,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val photoUpdatedAt: String? = null
 )

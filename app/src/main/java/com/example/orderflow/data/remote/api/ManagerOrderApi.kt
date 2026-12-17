@@ -7,7 +7,13 @@ import com.example.orderflow.data.remote.dto.OrderDto
 import retrofit2.Response
 import retrofit2.http.*
 
+@androidx.annotation.Keep data class EditOrderItemDto(val productId:String,val quantity:Int)
+@androidx.annotation.Keep data class EditOrderItemsDto(val expectedItems:List<EditOrderItemDto>,val items:List<EditOrderItemDto>,val expectedStatus:String,val expectedCourierId:String?,val expectedCourierReward:Long,val courierReward:Long)
+
 interface ManagerOrderApi {
+    @PUT("manager/orders/{id}/items")
+    suspend fun editItems(@Header("Authorization") auth:String,@Path("id") id:String,@Body input:EditOrderItemsDto):Response<OrderActionResponseDto>
+
 
     @GET("manager/orders")
     suspend fun getOrders(

@@ -4,6 +4,8 @@ package com.example.orderflow.ui.components
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -71,7 +73,7 @@ fun OrderFlowLoading(
 
     Column(
         modifier = modifier.padding(
-            OrderFlowSpacing.ExtraExtraLarge
+            OrderFlowSpacing.ExtraLarge
         ),
         horizontalAlignment =
             Alignment.CenterHorizontally,
@@ -100,7 +102,7 @@ fun OrderFlowEmptyState(
 
     Column(
         modifier = modifier.padding(
-            OrderFlowSpacing.ExtraExtraLarge
+            OrderFlowSpacing.ExtraLarge
         ),
         horizontalAlignment =
             Alignment.CenterHorizontally,
@@ -109,6 +111,7 @@ fun OrderFlowEmptyState(
         )
     ) {
 
+        IconTile(Icons.Default.Info)
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,

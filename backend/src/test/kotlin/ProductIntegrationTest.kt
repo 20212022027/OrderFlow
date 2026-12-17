@@ -9,6 +9,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.patch
+import io.ktor.client.request.put
+import io.ktor.client.request.delete
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -144,6 +146,18 @@ class ProductIntegrationTest {
                 assertTrue(product.isActive)
 
                 val productPath = "$path/${product.id}"
+
+                // Real product photo upload, role separation, and deletion.
+                val image = java.awt.image.BufferedImage(8,8,java.awt.image.BufferedImage.TYPE_INT_RGB)
+                val png = java.io.ByteArrayOutputStream().use { out -> javax.imageio.ImageIO.write(image,"png",out);out.toByteArray() }
+                assertEquals(HttpStatusCode.NotFound,client.get("$productPath/photo"){bearerAuth(managerToken)}.status)
+                assertEquals(HttpStatusCode.Forbidden,client.put("$productPath/photo"){bearerAuth(courierToken);contentType(ContentType.Image.PNG);setBody(png)}.status)
+                assertEquals(HttpStatusCode.OK,client.put("$productPath/photo"){bearerAuth(managerToken);contentType(ContentType.Image.PNG);setBody(png)}.status)
+                assertEquals(HttpStatusCode.OK,client.get("$productPath/photo"){bearerAuth(managerToken)}.status)
+                assertTrue(Json.decodeFromString<ProductResponse>(client.get(productPath){bearerAuth(managerToken)}.bodyAsText()).photoUpdatedAt!=null)
+                assertEquals(HttpStatusCode.OK,client.delete("$productPath/photo"){bearerAuth(managerToken)}.status)
+                assertEquals(HttpStatusCode.NotFound,client.get("$productPath/photo"){bearerAuth(managerToken)}.status)
+                assertEquals(null,Json.decodeFromString<ProductResponse>(client.get(productPath){bearerAuth(managerToken)}.bodyAsText()).photoUpdatedAt)
 
                 // 2. Duplicate article
 

@@ -36,7 +36,7 @@ class PaymentIssueRepository(private val ds: DataSource) {
             try {
                 if (role == UserRole.COURIER && !c.lockActiveCourier(actor,version)) { c.rollback();return@withContext false }
                 val owner = if (role == UserRole.MANAGER) "manager_id" else "courier_id"
-                val order = c.prepareStatement("SELECT manager_id,courier_id,status,delivery_method FROM orders WHERE id=? AND $owner=? FOR UPDATE").use { q ->
+                val order = c.prepareStatement("SELECT manager_id,courier_id,status,delivery_method FROM orders WHERE id=? AND $owner=${if (role == UserRole.MANAGER) "orderflow_scope(?)" else "?"} FOR UPDATE").use { q ->
                     q.setObject(1,id);q.setObject(2,actor);q.executeQuery().use { r ->
                         if (r.next()) listOf(r.getString("manager_id"),r.getString("courier_id"),r.getString("status"),r.getString("delivery_method")) else null
                     }

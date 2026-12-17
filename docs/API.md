@@ -48,7 +48,7 @@ JSON requests require:
 Content-Type: application/json
 ```
 
-Access tokens are valid for 3600 seconds (one hour).
+Access tokens are valid for 3600 seconds (one hour). Active Android sessions can renew a still-valid token using `POST /auth/session/renew`; see V021 updates below.
 
 Users with temporary passwords must change their passwords before accessing protected business operations.
 
@@ -599,7 +599,7 @@ Notifications include events related to:
 
 Users can access only their own notifications.
 
-Notifications are stored in the database. External push notification delivery is not implemented.
+Notifications are stored in the database. Optional Firebase push transport supplements, rather than replaces, in-app history (see V020/V021 below).
 
 ## 14. Pagination
 
@@ -673,12 +673,13 @@ The current local deployment uses HTTP. HTTPS and additional security hardening 
 
 ## 17. Testing
 
-The backend contains 17 automated tests:
+Final local verification on 17 December 2026 passed 228 automated tests:
 
 | Category | Number |
 |---|---:|
 | Unit and backend tests | 10 |
-| PostgreSQL integration tests | 7 |
+| PostgreSQL integration tests | 15 |
+| Android JVM unit tests | 203 |
 
 The integration tests cover:
 
@@ -690,7 +691,7 @@ The integration tests cover:
 - Notifications
 - Courier order management
 
-GitHub Actions executes the tests automatically before Docker image creation.
+GitHub Actions executes backend tests before Docker image creation. Android JVM tests are run locally; the current workflow does not run them.
 
 ## 18. Monitoring and Logging
 
@@ -746,10 +747,11 @@ Replace YOUR_ACCESS_TOKEN with a valid token obtained through the login endpoint
 
 ## 20. Current Limitations
 
-- Android-to-backend integration is pending.
+- Android is integrated with the local backend; release URL and public deployment are not configured.
 - External payment gateway integration is not implemented.
 - Bank transfers require manual processing.
-- External push notifications are not implemented.
+- Firebase remote transport is optional and best effort; comprehensive device delivery and final instrumentation are not confirmed.
+- Full offline synchronization is deferred.
 - Production HTTPS configuration is pending.
 - Remote production deployment is not configured.
 
@@ -789,12 +791,12 @@ JWTs without `auth_version` must be replaced by a new login after deployment. Su
 
 ## Delivery method and payment resolution (V016)
 
-- `POST /manager/orders`: optional `deliveryMethod` is `COURIER_DELIVERY` (default) or `SELF_PICKUP`. Self pickup requires zero courier reward; it is excluded from courier available orders and cannot be accepted by a courier. A prepaid delivery remains deliverable. New order numbers use a database sequence (`ORD-000001`); old numbers and UUIDs remain unchanged.
+- `POST /manager/orders`: optional `deliveryMethod` is `COURIER_DELIVERY` (default) or `SELF_PICKUP`. Courier delivery reward is limited to 20% of the order total, rounded down to whole minor units, on create and item/reward edit (`PUT /manager/orders/{id}/items`). Existing orders are not rewritten; an edit must satisfy the current limit. Self pickup requires zero courier reward; it is excluded from courier available orders and cannot be accepted by a courier. A prepaid delivery remains deliverable. New order numbers use a database sequence (`ORD-000001`); old numbers and UUIDs remain unchanged.
 - `POST /manager/orders/{id}/payments` and `POST /courier/orders/{id}/payments`: optional `allowOverpayment` (default false). With explicit true, the final payment may exceed the remaining balance. Once financially settled, additional payments are rejected. `OVERPAID` has zero remaining amount; excess is not sales revenue or courier earnings. No automatic refund, change or tip is performed.
 - Payment summary additionally provides `overpaidAmount`, `approvedShortfall`, `paymentIssueStatus`, `paymentIssueReason`, `paymentDecisionReason`. All monetary values are integer cents. The invariant is `paidAmount - overpaidAmount + approvedShortfall + remainingAmount = totalAmount`. Cash and card sums still equal money received. `SHORT_PAYMENT_ACCEPTED` means the manager approved the shortfall, not that the missing money was received.
 - `POST /courier/orders/{id}/payment-issue`: `{ "action": "OPEN", "reason": "..." }` for assigned ON_THE_WAY/DELIVERED orders with debt. Sends an in-app notification to the owning manager.
 - `POST /manager/orders/{id}/payment-issue`: `{ "action": "ACCEPTED" | "REQUIRE_FULL" | "REJECTED" | "PICKUP", "reason": "..." }`. An active issue can be reviewed again until financially settled. `ACCEPTED` records the outstanding amount as an approved shortfall, preserves actual payments and fixed reward. `REQUIRE_FULL` and `REJECTED` keep the debt and block further delivery completion while unpaid. Neither reverses a delivery already physically completed; `REJECTED` is not allowed for already delivered orders. Full payment resolves an open issue. `PICKUP` is manager-only for a financially settled self-pickup order still AVAILABLE and marks the physical handover DELIVERED without courier earnings.
-- Order locks serialize payment registration, issue decisions and delivery completion. Issue event history is stored in `order_payment_issue_events`. In-app notifications use existing authenticated notification endpoints; no background push service is introduced.
+- Order locks serialize payment registration, issue decisions and delivery completion. Issue event history is stored in `order_payment_issue_events`. In-app notifications use existing authenticated notification endpoints; V020 later adds optional background push transport.
 - Previously existing orders default to courier delivery. No historic financial amounts or original order identifiers are rewritten.
 
 ## Batch 05: Own profile and notification refresh
@@ -802,7 +804,7 @@ JWTs without `auth_version` must be replaced by a new login after deployment. Su
 - `GET /auth/profile`: returns only the authenticated account's ID, role, names, phone, access code, creation timestamp, last successful login and `hasPhoto`. No password, password hash or token is returned. A temporary-password session cannot access it.
 - `GET /auth/profile/photo`: authenticated own-profile PNG, or 404 when absent. No public URL or shared cache. Managers can use `PUT` (JPEG or PNG, max 2 MiB, normalized with metadata removed) and `DELETE` on the same path to change **their own** image. Courier photos remain controlled by the manager through the existing courier-management endpoints. V017 adds a separate manager photo table; V001–V016 are unchanged.
 - `POST /auth/profile/change-password`: active manager or courier after any required password change; same request and password policy as `/auth/change-password`, but for voluntary changes. Requires current password; increments `auth_version` atomically, revokes all previous JWTs, requires sign-in again. The existing temporary-password endpoint retains its original behavior. No passwords are persisted or shown in profile.
-- Android polls `GET /notifications/unread-count` in the foreground approximately every 15 seconds; first notification page refreshes in foreground, older pages manually. Badge capped at 99+. Successful mark-read operations request an immediate badge update. Existing order links use authenticated order details for both roles. No background push delivery.
+- Android refreshes notifications in the foreground; mark-read operations update unread state without intentionally resetting the current page. Badge capped at 99+. Existing order links use authenticated order details for both roles. V020 later adds optional background push delivery.
 
 
 ## Batch 06 — Customers and Manager Reports
@@ -815,3 +817,49 @@ All new endpoints require an active MANAGER session without mandatory password c
 - `GET /manager/financial-history?from=<ISO offset datetime>&to=<exclusive ISO offset datetime>&type=ALL&courierId=<optional UUID>&offset=0` reads existing payment, earning, withdrawal history and payment resolution records; no second ledger. Historical earning actor not stored, shown as unknown; withdrawal bank details and free-form reasons excluded. Historical gaps are not invented.
 - `GET /manager/analytics?from=...&to=...` returns order status counts, current payment totals for order creation date cohort, outstanding net of approved shortfall, reward, expected share, overpayments, delivered product rankings, UTC daily trends, courier cohort completions and all-time current wallet balances. Not cash-flow-by-payment-date or net profit. Monetary fields are USD cents.
 - V018 customers_and_reporting is a new migration on the restored V017 line. Never use the archived experimental offline V018 DB with these sources. Offline work remains deferred.
+
+## Android CSV transfer
+
+Manager-only CSV import/export uses existing authenticated APIs. UTF-8 CSV templates for products and customers, validation preview, create-only writes, bounded 500-row imports; failed or ambiguous writes are reported without automatic retries. Reports use existing paginated endpoints, UTC date ranges where applicable, and omit bank credentials. No new endpoint or database migration. Remote push and offline synchronization are not included in this package.
+
+
+## V019 — Readable IDs and staff managers
+
+UUIDs remain internal primary/foreign keys and API mutation identifiers. Presentation IDs are database-assigned, unique per category, stable through edits, and not credentials. `MGR`, `CUR`, `CUS`, `PRD`, `PAY`, `WAL`, `WDR`, `TRX`, `FIN`, `NTF` use a minimum of four digits, `ORD` six digits; sequence gaps are normal. Finance history uses FIN event numbers, payment exports PAY numbers, and original order numbers are preserved in storage for legacy records.
+
+- `POST /auth/display-ids` body `{ "ids": ["UUID"] }`, 1–100 IDs. Returns `{ "labels": {"UUID":"PRD-0001"} }` for permitted records only. Unavailable IDs are omitted. Login and forced password change are required.
+- `GET /manager/staff`: owner list plus `canManage`; staff receive an empty list and `canManage=false`.
+- `POST /manager/staff`: `{ "firstName":"...", "lastName":"...", "phoneNumber":"...", "accessCode":null }`. Owner only. Generates secure one-time temporary password; access code optional and globally unique.
+- `PATCH /manager/staff/{UUID}`: same input, owner edits a staff account. Access code changes revoke old sessions.
+- `POST /manager/staff/{UUID}/action`: `{ "action":"RESET_PASSWORD" }`, or SUSPEND, UNSUSPEND, ARCHIVE, RESTORE. Owner only; owner cannot be targeted; password reset returns credentials once. Status changes increment auth_version. No hard deletion.
+
+Staff share their owner's order/customer scope; product and courier catalogs retain their existing single-business behavior. Payment and withdrawal history retains the actual performing user; assigned withdrawal scope is the root manager. Owner-directed in-app notifications are mirrored to active staff, except events already broadcast by existing services. Existing independent root managers in the test database keep their own order scope. This does not introduce multiple businesses or an additional role.
+
+Migration V019 adds columns and sequences to existing tables without replacing keys or deleting historical data. The V018 reset script must not be used after V019; prepare a new version before resetting again. No new remote push integration or visual redesign is included.
+
+
+### Optional Firebase push transport (V020)
+
+- `PUT /notifications/push-device`: authenticated JSON `{ "token": "<FCM registration token>" }`, HTTP 204. Forced-password-change sessions are rejected. Registration is bound to the current session (JWT session ID where available), its expiry and auth version; registering again replaces the previous account binding for this token.
+- `POST /notifications/push-device/remove`: same body, only removes the token bound to the requesting session; HTTP 204.
+- The backend runs a bounded background dispatcher only when `ORDERFLOW_FIREBASE_CREDENTIALS` points to a readable service-account JSON file. FCM HTTP v1 uses OAuth 2.0; the payload contains no customer details, order details, prices or financial information. The existing notifications table remains authoritative.
+- Android displays an event-specific private alert after verifying the current local session binding; the message does not contain customer details or amounts. Tapping the alert opens the Notifications screen; existing notification links open the relevant order. Android 13+ notification permission is required. Token registration is retried in the foreground. Logout removes alerts and attempts to unregister. Suspended/archived/password-reset accounts are excluded by server checks.
+- Push is best effort, not guaranteed delivery. JWT expiry (one hour from issue or successful renewal), force-stop, permission denial, absent Google Play services, and connectivity can prevent receipt. The dispatcher sends only recent unread notifications created after registration; it does not replay the entire history. FCM acceptance is not device delivery confirmation. Retries reuse stable notification IDs.
+- The Android configuration belongs in `app/google-services.json` (local only for this project); server credentials must stay outside the repository. Mount the service-account file read-only into the backend container. Do not place it inside the Docker build context. Builds without Android configuration keep in-app notifications functional.
+
+
+## V021 and final order, photo and UI updates
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/auth/session/renew` | Renew a valid active session |
+| PUT | `/manager/orders/{id}/items` | Edit items and/or courier reward |
+| GET | `/manager/products/{id}/photo` | Retrieve authenticated PNG |
+| PUT | `/manager/products/{id}/photo` | Upload JPEG or PNG |
+| DELETE | `/manager/products/{id}/photo` | Remove product photo |
+
+- Session renewal requires a valid bearer JWT, active account and no outstanding mandatory password change. It preserves the session ID where present and extends matching push registrations. Android requests renewal on user activity (throttled), not background polling; an expired token requires sign-in. Renewal needs connectivity and does not guarantee an exact server-side inactivity timer.
+- Order editing requires `expectedItems` and `items` arrays of `{productId, quantity}`, `expectedStatus` (`AVAILABLE` or `ACCEPTED`), and `expectedCourierId` (UUID or null). Optional `expectedCourierReward` and `courierReward` must be supplied together when changing reward (integer cents). A successful edit returns `{orderId,status,message}` with status `AVAILABLE`. Stale state, no-op requests, financial conflicts and active delivery prevent editing; invalid input returns 400 and edit conflicts 409. The transaction preserves payments and existing retained-item price snapshots; new or increased items require active products. Payment-issue state must be absent and existing payments must not exceed the new total. Accepted orders are released and relevant couriers notified. The maximum reward is floor(total cents × 20 / 100); self pickup requires zero reward.
+- Product photo upload takes raw `image/jpeg` or `image/png`, not multipart, up to 2 MiB. Photos are normalized and stored in PostgreSQL. Writes require an active product and manager account. GET returns PNG with `Cache-Control: no-store`; absent photo returns 404. Unsupported content type returns 415; oversize input returns 413. `photo_updated_at` is updated on upload and cleared on deletion. Android uploads from the gallery and automatically refreshes the displayed image after successful changes.
+- V021 adds product photo storage and notification types. Existing in-app events remain the source of truth for optional FCM dispatch. The dispatcher selects recent unread events for eligible devices; FCM acceptance does not prove receipt by a device.
+- Android order detail pages link externally to Google Maps using the delivery address (no embedded tracking). Financial history presents all operations chronologically, grouped by date, with category filters and pagination. Dates/times are displayed without seconds; timestamp precision in API and exported records is preserved. These presentation features do not change financial calculations.

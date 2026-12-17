@@ -39,7 +39,7 @@ class TransactionRepository(
                     t.type,
                     t.amount,
                     t.order_id,
-                    o.order_number,
+                    o.display_id AS order_number,
                     t.withdrawal_request_id,
                     t.description,
                     t.created_at

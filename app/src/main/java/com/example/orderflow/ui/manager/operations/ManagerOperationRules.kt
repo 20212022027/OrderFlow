@@ -28,11 +28,20 @@ internal object ManagerOperationRules {
         }
     }.getOrNull()
 
+    const val MAX_REWARD_PERCENT = 20
+
+    fun maxReward(total: Long): Long {
+        require(total >= 0)
+        return (total / 100) * MAX_REWARD_PERCENT + (total % 100) * MAX_REWARD_PERCENT / 100
+    }
+
+    fun validReward(total: Long, reward: Long): Boolean = total >= 0 && reward in 0..maxReward(total)
+
     fun orderInput(name: String, phone: String, address: String, notes: String,
                    reward: String, schedule: String, products: List<Product>, quantities: Map<String, String>): OrderInput? {
         val total = orderTotal(products, quantities) ?: return null
         val fee = cents(reward) ?: return null
-        if (fee > total || name.trim().length !in 1..200 || phone.trim().length !in 1..30 ||
+        if (!validReward(total, fee) || name.trim().length !in 1..200 || phone.trim().length !in 1..30 ||
             address.trim().length !in 1..1000 || notes.trim().length > 5000) return null
         val scheduled = if (schedule.isBlank()) null else futureDate(schedule) ?: return null
         return OrderInput(name.trim(), phone.trim(), address.trim(), quantities.map { (id, q) ->
@@ -88,3 +97,5 @@ internal enum class WithdrawalAction(val label: String) {
     SCHEDULE("Schedule meeting"), RESCHEDULE("Reschedule meeting"), START_CASH("Start cash payment"),
     PROCESS_BANK("Start bank processing"), CONFIRM("Confirm payment sent"), REJECT("Reject request")
 }
+
+internal fun quantityStep(raw: String, delta: Int): String = ((raw.toIntOrNull() ?: 1).coerceIn(1, 10000) + delta.coerceIn(-1,1)).coerceIn(1,10000).toString()

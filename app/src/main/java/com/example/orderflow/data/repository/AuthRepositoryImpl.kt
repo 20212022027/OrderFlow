@@ -17,7 +17,8 @@ import java.io.IOException
 
 class AuthRepositoryImpl(
     private val authApi: AuthApi,
-    private val tokenStorage: SecureTokenStorage
+    private val tokenStorage: SecureTokenStorage,
+    private val unregisterPush: suspend (String) -> Unit = {}
 ) : AuthRepository {
 
     private val mutex = Mutex()
@@ -201,7 +202,9 @@ class AuthRepositoryImpl(
     override suspend fun logout():
             AuthResult<Unit> = execute {
 
+        val previous = tokenStorage.getSession()
         tokenStorage.clearSession()
+        previous?.let { unregisterPush(it.accessToken) }
 
         AuthResult.Success(Unit)
     }

@@ -16,6 +16,8 @@ class ManagerOrderRepositoryImpl(
     private val apiExecutor: AuthorizedApiExecutor
 ) : ManagerOrderRepository {
 
+    override suspend fun editItems(order:OrderDetails,items:List<com.example.orderflow.domain.model.OrderItemInput>,courierReward:Long):ApiResult<Unit> = apiExecutor.execute({auth->orderApi.editItems(auth,order.id,com.example.orderflow.data.remote.api.EditOrderItemsDto(order.items.map{com.example.orderflow.data.remote.api.EditOrderItemDto(it.productId,it.quantity)},items.map{com.example.orderflow.data.remote.api.EditOrderItemDto(it.productId,it.quantity)},order.status.name,order.courierId,order.courierReward,courierReward))}){require(it.orderId==order.id && it.status=="AVAILABLE");Unit}
+
     override suspend fun getOrders(
         status: OrderStatus?,
         limit: Int,

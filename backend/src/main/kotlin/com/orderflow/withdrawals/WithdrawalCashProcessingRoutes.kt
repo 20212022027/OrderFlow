@@ -40,7 +40,7 @@ class WithdrawalCashProcessingRepository(
                     SELECT status
                     FROM withdrawal_requests
                     WHERE id = ?
-                      AND manager_id = ?
+                      AND manager_id = orderflow_scope(?)
                       AND method = 'CASH'
                       AND status IN (
                           'SCHEDULED',

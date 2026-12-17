@@ -24,7 +24,9 @@ class ProductListViewModel(
 
     private var refreshJob: Job? = null
 
-    fun refresh() {
+    fun refresh() = refreshInternal(false)
+    fun poll() = refreshInternal(true)
+    private fun refreshInternal(silent: Boolean) {
 
         if (refreshJob?.isActive == true) {
             return
@@ -32,8 +34,8 @@ class ProductListViewModel(
 
         _uiState.update {
             it.copy(
-                isLoading = true,
-                errorMessage = null
+                isLoading = !silent || !it.hasLoaded,
+                errorMessage = if(silent) it.errorMessage else null
             )
         }
 
@@ -63,7 +65,7 @@ class ProductListViewModel(
 
                     is ApiResult.Failure -> {
 
-                        showError(result.message)
+                        if(!silent || !_uiState.value.hasLoaded || result.statusCode in setOf(401,403)) showError(result.message)
                     }
                 }
 
@@ -73,7 +75,7 @@ class ProductListViewModel(
 
             } catch (e: Exception) {
 
-                showError(
+                if(!silent || !_uiState.value.hasLoaded) showError(
                     "Unable to load products"
                 )
             }

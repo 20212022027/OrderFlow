@@ -22,7 +22,8 @@ data class UserRecord(
     val isActive: Boolean,
     val mustChangePassword: Boolean,
     val profileImageUrl: String?,
-    val authVersion: Long
+    val authVersion: Long,
+    val businessOwnerId: UUID? = null
 )
 
 class UserRepository(
@@ -45,7 +46,7 @@ class UserRepository(
                 is_active,
                 must_change_password,
                 profile_image_url,
-                auth_version
+                auth_version, business_owner_id
             FROM users
             WHERE access_code = ?
         """.trimIndent()
@@ -82,7 +83,7 @@ class UserRepository(
                 is_active,
                 must_change_password,
                 profile_image_url,
-                auth_version
+                auth_version, business_owner_id
             FROM users
             WHERE id = ?
         """.trimIndent()
@@ -136,7 +137,8 @@ class UserRepository(
             profileImageUrl =
                 result.getString("profile_image_url"),
             authVersion =
-                result.getLong("auth_version")
+                result.getLong("auth_version"),
+            businessOwnerId = result.getObject("business_owner_id", UUID::class.java)
         )
     }
 }

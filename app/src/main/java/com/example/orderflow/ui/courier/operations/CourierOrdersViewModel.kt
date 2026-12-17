@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.orderflow.domain.model.*
 import com.example.orderflow.domain.repository.CourierOperationsRepository
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import com.example.orderflow.ui.manager.operations.ManagerOperationRules
 import com.example.orderflow.ui.manager.operations.blocksCompletion
 
@@ -25,8 +26,10 @@ internal class CourierOrdersViewModel(private val repo: CourierOperationsReposit
     var uncertainPayment by mutableStateOf(false); private set
     private var reviewLoaded = false
     private val uncertainIds = mutableSetOf<String>()
+    private var pollJob: Job? = null
     private fun run(block: suspend () -> Unit) {
         if (busy) return
+        pollJob?.cancel()
         busy = true; error = null; message = null
         viewModelScope.launch { try { block() } finally { busy = false } }
     }
@@ -38,6 +41,37 @@ internal class CourierOrdersViewModel(private val repo: CourierOperationsReposit
         available = emptyList(); orders = emptyList(); loaded = false; hasNext = false
         if (availablePage) take(repo.available(offset))?.let { available = it; hasNext = it.size == 50; loaded = true }
         else take(repo.orders(owner, filter, offset))?.let { orders = it; hasNext = it.size == 50; loaded = true }
+    }
+    fun pollDetails() {
+        val id=selectedId?:return
+        if(pollJob?.isActive==true||busy||availablePage)return
+        pollJob = viewModelScope.launch {
+            try {
+                when(val r=repo.order(owner,id)){
+                    is ApiResult.Success->{
+                        if(r.data.status==OrderStatus.CANCELLED){detail=r.data;summary=null;payments=emptyList();reviewLoaded=false}
+                        else { val s=repo.summary(id);val p=repo.payments(id)
+                            if(s is ApiResult.Success && p is ApiResult.Success && s.data.totalAmount==r.data.totalAmount && p.data.all{it.orderId==id}){detail=r.data;summary=s.data;payments=p.data;reviewLoaded=true}
+                            else if(listOf(s,p).any{it is ApiResult.Failure&&it.statusCode in setOf(401,403,404)}){detail=null;summary=null;payments=emptyList();reviewLoaded=false}
+                        }
+                    }
+                    is ApiResult.Failure->if(r.statusCode in setOf(401,403,404)){detail=null;summary=null;payments=emptyList();error=r.message;reviewLoaded=false;if(r.statusCode==404||r.statusCode==403){selectedId=null;pollListAfterRelease()}}
+                }
+            }finally{}
+        }
+    }
+    private suspend fun pollListAfterRelease(){
+        if(availablePage){when(val r=repo.available(offset)){is ApiResult.Success->{available=r.data;hasNext=r.data.size==50;loaded=true};is ApiResult.Failure->Unit}}
+        else {when(val r=repo.orders(owner,filter,offset)){is ApiResult.Success->{orders=r.data;hasNext=r.data.size==50;loaded=true};is ApiResult.Failure->Unit}}
+    }
+    fun pollList() {
+        if (pollJob?.isActive == true || busy || selectedId != null || offset != 0) return
+        pollJob = viewModelScope.launch {
+            try {
+                if (availablePage) when(val r=repo.available(offset)){is ApiResult.Success->{available=r.data;hasNext=r.data.size==50;loaded=true};is ApiResult.Failure->if(r.statusCode in setOf(401,403)){available=emptyList();loaded=false;error=r.message}}
+                else when(val r=repo.orders(owner,filter,offset)){is ApiResult.Success->{orders=r.data;hasNext=r.data.size==50;loaded=true};is ApiResult.Failure->if(r.statusCode in setOf(401,403)){orders=emptyList();loaded=false;error=r.message}}
+            } finally {}
+        }
     }
     fun load(status: OrderStatus? = filter, pageOffset: Int = offset) {
         if (busy) return

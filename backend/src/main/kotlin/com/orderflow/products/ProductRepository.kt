@@ -14,7 +14,8 @@ data class ProductRecord(
     val description: String,
     val price: Long,
     val imageUrl: String?,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val photoUpdatedAt: String? = null
 )
 
 class ProductRepository(
@@ -208,7 +209,8 @@ class ProductRepository(
             description = result.getString("description"),
             price = result.getLong("price"),
             imageUrl = result.getString("image_url"),
-            isActive = result.getBoolean("is_active")
+            isActive = result.getBoolean("is_active"),
+            photoUpdatedAt = result.getObject("photo_updated_at", java.time.OffsetDateTime::class.java)?.toString()
         )
     }
 }

@@ -29,13 +29,30 @@ class ManagerDashboardViewModel(
 
     private var refreshJob: Job? = null
 
-    fun refresh() {
+    fun poll() {
+        // Avoid repeating up to 50 per-order payment requests every few seconds.
+        if(refreshJob?.isActive==true)return
+        val previous=_uiState.value.data
+        if(previous==null){refresh();return}
+        refreshJob=viewModelScope.launch {
+            when(val r=orderRepository.getOrders(limit=50,offset=0)){
+                is ApiResult.Success->{val orders=r.data;if(orders!=previous.orders) {
+                    _uiState.value=_uiState.value.copy(data=previous.copy(orders=orders,totalOrderValue=orders.filter{it.status!=OrderStatus.CANCELLED}.sumOf{it.totalAmount}),financialData=_uiState.value.financialData)
+                }}
+                is ApiResult.Failure->if(r.statusCode in setOf(401,403)) showError(r.message)
+            }
+        }
+    }
+    fun refresh() = refreshInternal(false)
+    fun pollFinancial() = refreshInternal(true)
+    private fun refreshInternal(silent:Boolean) {
 
         if (refreshJob?.isActive == true) {
             return
         }
 
-        _uiState.value = _uiState.value.copy(
+        val preserve=silent && _uiState.value.data!=null
+        if(!preserve) _uiState.value = _uiState.value.copy(
             isLoading = true,
             errorMessage = null,
             financialErrorMessage = null
@@ -55,7 +72,7 @@ class ManagerDashboardViewModel(
                     is ApiResult.Success -> result.data
 
                     is ApiResult.Failure -> {
-                        showError(result.message)
+                        if(!preserve||result.statusCode in setOf(401,403)) showError(result.message)
                         return@launch
                     }
                 }
@@ -69,7 +86,7 @@ class ManagerDashboardViewModel(
                     is ApiResult.Success -> result.data
 
                     is ApiResult.Failure -> {
-                        showError(result.message)
+                        if(!preserve||result.statusCode in setOf(401,403)) showError(result.message)
                         return@launch
                     }
                 }
@@ -98,7 +115,7 @@ class ManagerDashboardViewModel(
 
                 // Display order statistics immediately
 
-                _uiState.value = ManagerDashboardUiState(
+                if(!preserve) _uiState.value = ManagerDashboardUiState(
                     isLoading = true,
                     data = dashboardData
                 )
@@ -113,13 +130,15 @@ class ManagerDashboardViewModel(
 
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
+                            data = dashboardData,
+                            financialErrorMessage = null,
                             financialData = result.data
                         )
                     }
 
                     is ApiResult.Failure -> {
 
-                        _uiState.value = _uiState.value.copy(
+                        if(!preserve||result.statusCode in setOf(401,403)) _uiState.value = _uiState.value.copy(
                             isLoading = false,
                             financialData = null,
                             financialErrorMessage =
@@ -134,7 +153,7 @@ class ManagerDashboardViewModel(
 
             } catch (e: Exception) {
 
-                showError(
+                if(!preserve) showError(
                     "Unable to load dashboard data"
                 )
             }

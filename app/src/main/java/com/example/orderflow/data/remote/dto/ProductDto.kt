@@ -30,7 +30,8 @@ data class ProductDto(
     val imageUrl: String?,
 
     @SerializedName("isActive")
-    val isActive: Boolean?
+    val isActive: Boolean?,
+    @SerializedName("photoUpdatedAt") val photoUpdatedAt: String? = null
 )
 
 fun ProductDto.toDomain(): Product {
@@ -43,6 +44,7 @@ fun ProductDto.toDomain(): Product {
         description = requireNotNull(description),
         price = requireNotNull(price),
         imageUrl = imageUrl,
-        isActive = requireNotNull(isActive)
+        isActive = requireNotNull(isActive),
+        photoUpdatedAt = photoUpdatedAt
     )
 }

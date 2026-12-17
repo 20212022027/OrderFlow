@@ -20,7 +20,6 @@ object RoleNavigation {
 
             UserRole.COURIER -> listOf(
                 AppDestination.DASHBOARD,
-                AppDestination.AVAILABLE_ORDERS,
                 AppDestination.COURIER_ORDERS,
                 AppDestination.WALLET,
                 AppDestination.MORE
@@ -35,9 +34,11 @@ object RoleNavigation {
         return when (role) {
 
             UserRole.MANAGER -> listOf(
+                AppDestination.MANAGERS,
                 AppDestination.CUSTOMERS,
                 AppDestination.FINANCIAL_HISTORY,
                 AppDestination.ANALYTICS,
+                AppDestination.CSV_TRANSFER,
                 AppDestination.COURIERS,
                 AppDestination.MANAGER_WALLETS,
                 AppDestination.MANAGER_WITHDRAWALS,

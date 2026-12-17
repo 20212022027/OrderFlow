@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.orderflow.domain.model.*
 import com.example.orderflow.domain.repository.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 internal enum class OrderPage { LIST, CREATE, DETAILS }
 
@@ -41,8 +42,10 @@ internal class ManagerOrdersViewModel(
     var deliveryMethod by mutableStateOf("COURIER_DELIVERY")
     var quantities by mutableStateOf<Map<String, String>>(emptyMap()); private set
 
+    private var pollJob: Job? = null
     private fun launchOperation(block: suspend () -> Unit) {
         if (busy) return
+        pollJob?.cancel()
         busy = true; error = null; message = null
         viewModelScope.launch {
             try { block() } finally { busy = false }
@@ -57,6 +60,30 @@ internal class ManagerOrdersViewModel(
         }
     }
 
+    fun pollDetails() {
+        val id=selectedId?:return
+        if(pollJob?.isActive==true||busy||page!=OrderPage.DETAILS)return
+        pollJob = viewModelScope.launch {
+            try {
+                val o=orders.getOrder(id);val s=paymentsRepository.getPaymentSummary(id);val p=paymentsRepository.getPayments(id)
+                if(o is ApiResult.Success && s is ApiResult.Success && p is ApiResult.Success && o.data.id==id && o.data.totalAmount==s.data.totalAmount && p.data.all{it.orderId==id}) {
+                    order=o.data;summary=s.data;payments=p.data
+                } else if (listOf(o,s,p).any { it is ApiResult.Failure && it.statusCode in setOf(401,403,404) }) { order=null;summary=null;payments=emptyList();error="Order is no longer accessible. Refresh before continuing." }
+                // On temporary failures keep the last coherent snapshot; the server validates all writes.
+            }finally{}
+        }
+    }
+    fun pollList() {
+        if (pollJob?.isActive == true || busy || page != OrderPage.LIST || offset != 0) return
+        pollJob = viewModelScope.launch {
+            try {
+                when (val r = orders.getOrders(filter, 50, offset)) {
+                    is ApiResult.Success -> { list = r.data; hasNext = list.size == 50; listLoaded = true }
+                    is ApiResult.Failure -> { if (r.statusCode in setOf(401,403)) { list=emptyList(); listLoaded=false; error=r.message } }
+                }
+            } finally {}
+        }
+    }
     fun load(status: OrderStatus? = filter, newOffset: Int = offset) {
         if (busy) return
         filter = status; offset = newOffset.coerceAtLeast(0); page = OrderPage.LIST
@@ -89,7 +116,7 @@ internal class ManagerOrdersViewModel(
     fun submit() {
         if (busy || createUncertain || !productsLoaded) return
         val input = ManagerOperationRules.orderInput(name, phone, address, notes, reward, schedule, products, quantities)
-        if (input == null) { error = "Check required fields, quantities, USD reward and optional future delivery date."; return }
+        if (input == null) { error = "Check required fields, quantities, courier reward (maximum 20% of total) and optional future delivery date."; return }
         launchOperation {
             when (val result = orders.createOrder(input.copy(deliveryMethod = deliveryMethod, customerId = customerId))) {
                 is ApiResult.Success -> {
@@ -126,6 +153,17 @@ internal class ManagerOrdersViewModel(
                 payments = result.data
             }
             is ApiResult.Failure -> { summary = null; error = result.message; return }
+        }
+    }
+    fun loadEditProducts() { if(!busy) launchOperation { loadProducts() } }
+    fun editItems(original:OrderDetails, items:List<OrderItemInput>, courierReward:Long) {
+        if(busy||order?.id!=original.id||original.status !in setOf(OrderStatus.AVAILABLE,OrderStatus.ACCEPTED))return
+        launchOperation {
+            val result=orders.editItems(original,items,courierReward)
+            val problem=(result as? ApiResult.Failure)?.message
+            loadDetails(original.id)
+            if(problem!=null)error=problem+". Review the current order before trying again."
+            else message=if(original.status==OrderStatus.ACCEPTED) "Order updated. Courier assignment released." else "Order updated."
         }
     }
     fun acknowledgePaymentCheck() { if (!busy && order != null && summary != null) paymentUncertain = false }

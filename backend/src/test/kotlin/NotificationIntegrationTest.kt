@@ -34,6 +34,33 @@ class NotificationIntegrationTest {
             val managerToken = client.login(fixture.manager)
             val courierToken = client.login(fixture.courier)
 
+            val registration = "test-registration-token-${UUID.randomUUID()}"
+            val pushBody = """{"token":"$registration"}"""
+            suspend fun register(token: String?) = client.put("/notifications/push-device") {
+                if (token != null) header(HttpHeaders.Authorization,"Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(pushBody)
+            }.status
+            suspend fun remove(token: String) = client.post("/notifications/push-device/remove") {
+                header(HttpHeaders.Authorization,"Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(pushBody)
+            }.status
+            assertEquals(HttpStatusCode.Unauthorized,register(null))
+            assertEquals(HttpStatusCode.NoContent,register(courierToken))
+            assertEquals(fixture.courier,fixture.pushOwner(registration))
+            assertEquals(HttpStatusCode.NoContent,register(courierToken))
+            assertEquals(fixture.courier,fixture.pushOwner(registration))
+            assertEquals(HttpStatusCode.NoContent,register(managerToken))
+            assertEquals(fixture.manager,fixture.pushOwner(registration))
+            assertEquals(HttpStatusCode.NoContent,remove(courierToken))
+            assertEquals(fixture.manager,fixture.pushOwner(registration))
+            val renewedResponse = client.post("/auth/session/renew") { bearerAuth(managerToken) }
+            assertEquals(HttpStatusCode.OK, renewedResponse.status)
+            val renewed = Json.decodeFromString<com.orderflow.auth.LoginResponse>(renewedResponse.bodyAsText())
+            assertEquals(com.orderflow.notifications.pushBinding(managerToken), com.orderflow.notifications.pushBinding(renewed.accessToken))
+            assertEquals(HttpStatusCode.NoContent,remove(renewed.accessToken))
+            assertNull(fixture.pushOwner(registration))
             testNotificationAccess(
                 client, fixture, managerToken, courierToken
             )
@@ -226,7 +253,7 @@ class NotificationIntegrationTest {
         val orderId = client.createOrder(
             managerToken,
             fixture.product,
-            250
+            200
         )
 
         val expected = activeCouriers.map {
@@ -260,6 +287,7 @@ class NotificationIntegrationTest {
         expected.add(fixture.manager to "ORDER_ACCEPTED")
 
         client.patch("$courierPath/start", courierToken)
+        expected.add(fixture.manager to "DELIVERY_STARTED")
 
         // Courier registers cash payment
 
@@ -800,6 +828,13 @@ class NotificationIntegrationTest {
 
                     statement.executeUpdate()
                 }
+        }
+
+        fun pushOwner(token: String): UUID? = db { connection ->
+            connection.prepareStatement("SELECT user_id FROM push_devices WHERE token=?").use { statement ->
+                statement.setString(1,token)
+                statement.executeQuery().use { rows -> if(rows.next()) rows.getObject(1,UUID::class.java) else null }
+            }
         }
 
         fun seed() = db { connection ->

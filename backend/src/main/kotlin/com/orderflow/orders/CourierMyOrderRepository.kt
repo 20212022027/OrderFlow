@@ -83,7 +83,7 @@ class CourierMyOrderRepository(
 
                 SELECT
                     o.id,
-                    o.order_number,
+                    o.display_id AS order_number,
                     o.customer_name,
                     o.customer_phone,
                     o.delivery_address,

@@ -13,6 +13,9 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 
 interface AuthApi {
+    @POST("auth/session/renew")
+    suspend fun renew(@Header("Authorization") authorization:String):Response<LoginResponseDto>
+
 
     @POST("auth/login")
     suspend fun login(

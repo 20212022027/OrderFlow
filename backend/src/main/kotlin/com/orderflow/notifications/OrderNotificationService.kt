@@ -8,7 +8,8 @@ object OrderNotificationService {
 
     fun notifyNewOrder(
         connection: Connection,
-        orderId: UUID
+        orderId: UUID,
+        excludeCourier: UUID? = null
     ): Int {
 
         val sql = """
@@ -30,12 +31,14 @@ object OrderNotificationService {
             FROM users
             WHERE role = 'COURIER'
               AND is_active = TRUE
+              AND id IS DISTINCT FROM ?::uuid
         """.trimIndent()
 
         return connection.prepareStatement(sql)
             .use { statement ->
 
                 statement.setObject(1, orderId)
+                statement.setObject(2, excludeCourier)
 
                 statement.executeUpdate()
             }
@@ -60,6 +63,8 @@ object OrderNotificationService {
             NotificationType.ORDER_DELIVERED ->
                 "Order delivered" to
                         "Your order has been successfully delivered."
+
+            NotificationType.DELIVERY_STARTED -> "Delivery started" to "A courier has started delivering your order."
 
             else -> error(
                 "Unsupported order notification type: $type"

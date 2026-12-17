@@ -67,6 +67,10 @@ fun ProductListScreen() {
         viewModel.refresh()
     }
 
+    com.example.orderflow.ui.navigation.ReportDetail(showCreateProduct || selectedProductId != null)
+
+    ForegroundRefresh(15_000, !showCreateProduct && selectedProductId == null, viewModel::poll)
+
     if (showCreateProduct) {
 
         CreateProductScreen(
@@ -77,6 +81,7 @@ fun ProductListScreen() {
             onCreated = { product ->
 
                 showCreateProduct = false
+                selectedProductId = product.id
 
                 successMessage =
                     "${product.name} was created successfully."
@@ -445,32 +450,8 @@ private fun ProductListCard(
             )
         ) {
 
-            // Product image placeholder
-
-            Surface(
-                modifier = Modifier.size(64.dp),
-                shape = RoundedCornerShape(12.dp),
-
-                color =
-                    MaterialTheme.colorScheme.surfaceVariant
-            ) {
-
-                Box(
-                    contentAlignment = Alignment.Center
-                ) {
-
-                    Icon(
-                        imageVector =
-                            AppDestination.PRODUCTS.icon,
-
-                        contentDescription = null,
-
-                        modifier = Modifier.size(32.dp),
-
-                        tint = MaterialTheme.colorScheme
-                            .onSurfaceVariant
-                    )
-                }
+            Surface(modifier=Modifier.size(60.dp),shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+                ProductThumbnail(product)
             }
 
             // Product information
@@ -483,6 +464,7 @@ private fun ProductListCard(
                 )
             ) {
 
+                Text(readableId(product.id),style=MaterialTheme.typography.labelSmall)
                 Text(
                     text = product.name,
 

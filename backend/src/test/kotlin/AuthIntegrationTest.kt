@@ -384,6 +384,81 @@ class AuthIntegrationTest {
         }
     }
 
+    @Test
+    fun ownerManagesStaffAndSharesBusinessScope() {
+        val url="jdbc:postgresql://localhost:5432/orderflow_test"
+        require(System.getenv("DB_URL")==url && System.getenv("DB_ENABLED")=="true" && System.getenv("BOOTSTRAP_MANAGER")!="true")
+        val password=System.getenv("DB_PASSWORD") ?: error("DB_PASSWORD missing")
+        val marker="StaffTest-"+UUID.randomUUID()
+        val ownerId=UUID.randomUUID(); val outsiderId=UUID.randomUUID(); val productId=UUID.randomUUID()
+        val ownerCode="owner-"+UUID.randomUUID();val outsiderCode="outside-"+UUID.randomUUID()
+        val secret="IntegrationOwner2026!"
+        fun db()=DriverManager.getConnection(url,"orderflow_user",password).also{c->c.createStatement().use{q->q.executeQuery("SELECT current_database()").use{r->check(r.next()&&r.getString(1)=="orderflow_test")}}}
+        testApplication {
+            environment{config=ApplicationConfig("application.conf")};startApplication()
+            try {
+                db().use{c->
+                    for((id,code) in listOf(ownerId to ownerCode,outsiderId to outsiderCode))c.prepareStatement("INSERT INTO users(id,first_name,last_name,phone_number,access_code,password_hash,role,must_change_password) VALUES(?,?,'Manager','000',?,?,'MANAGER',FALSE)").use{q->q.setObject(1,id);q.setString(2,marker);q.setString(3,code);q.setString(4,PasswordHasher.hash(secret));q.executeUpdate()}
+                    c.prepareStatement("INSERT INTO products(id,name,article,category,price) VALUES(?,?,?,'Test',1000)").use{q->q.setObject(1,productId);q.setString(2,marker);q.setString(3,marker);q.executeUpdate()}
+                }
+                suspend fun login(code:String,pwd:String):LoginResponse {val r=client.postJson("/auth/login",LoginRequest(code,pwd));assertEquals(HttpStatusCode.OK,r.status);return Json.decodeFromString(r.bodyAsText())}
+                val owner=login(ownerCode,secret);val outsider=login(outsiderCode,secret)
+                val new=client.postJson("/manager/staff",com.orderflow.users.StaffInput(marker,"Staff","000"),owner.accessToken)
+                assertEquals(HttpStatusCode.Created,new.status)
+                val staff=Json.decodeFromString<com.orderflow.users.StaffResult>(new.bodyAsText())
+                assertTrue(staff.account.displayId.matches(Regex("MGR-[0-9]{4,}")));assertFalse(staff.account.owner)
+                val temporary=checkNotNull(staff.temporaryPassword)
+                val initial=login(staff.account.accessCode,temporary);assertTrue(initial.mustChangePassword)
+                assertEquals(HttpStatusCode.Forbidden,client.getWithToken("/manager/orders",initial.accessToken).status)
+                val personal="StaffPersonal2026!"
+                assertEquals(HttpStatusCode.OK,client.postJson("/auth/change-password",ChangePasswordRequest(temporary,personal),initial.accessToken).status)
+                val active=login(staff.account.accessCode,personal);assertFalse(active.mustChangePassword)
+                val staffList=Json.decodeFromString<com.orderflow.users.StaffList>(client.getWithToken("/manager/staff",active.accessToken).bodyAsText())
+                assertFalse(staffList.canManage);assertTrue(staffList.accounts.isEmpty())
+                assertEquals(HttpStatusCode.Forbidden,client.postJson("/manager/staff",com.orderflow.users.StaffInput(marker,"Forbidden","000"),active.accessToken).status)
+                val customers=client.postJson("/manager/customers",com.orderflow.business.CustomerInput(marker,"000","Test address"),owner.accessToken)
+                assertEquals(HttpStatusCode.Created,customers.status)
+                val customer=Json.decodeFromString<com.orderflow.business.CustomerRecord>(customers.bodyAsText())
+                val orderResponse=client.postJson("/manager/orders",com.orderflow.orders.CreateOrderRequest(marker,"000","Test address",listOf(com.orderflow.orders.CreateOrderItemRequest(productId.toString(),1)),100,customerId=customer.id),active.accessToken)
+                assertEquals(HttpStatusCode.Created,orderResponse.status)
+                val order=Json.decodeFromString<com.orderflow.orders.OrderResponse>(orderResponse.bodyAsText())
+                assertEquals(ownerId.toString(),order.managerId);assertTrue(order.orderNumber.matches(Regex("ORD-[0-9]{6,}")))
+                assertEquals(HttpStatusCode.OK,client.getWithToken("/manager/orders/${order.id}",owner.accessToken).status)
+                assertEquals(HttpStatusCode.NotFound,client.getWithToken("/manager/orders/${order.id}",outsider.accessToken).status)
+                val paymentResponse=client.postJson("/manager/orders/${order.id}/payments",com.orderflow.payments.CreatePaymentRequest(100,"CASH"),active.accessToken)
+                assertEquals(HttpStatusCode.Created,paymentResponse.status)
+                val payment=Json.decodeFromString<com.orderflow.payments.CreatePaymentResponse>(paymentResponse.bodyAsText()).payment
+                assertEquals(staff.account.id,payment.receivedByUserId)
+                val requested=com.orderflow.users.DisplayIdRequest(listOf(ownerId.toString(),staff.account.id,productId.toString(),customer.id,order.id,payment.id))
+                val labels=Json.decodeFromString<com.orderflow.users.DisplayIdResponse>(client.postJson("/auth/display-ids",requested,active.accessToken).bodyAsText()).labels
+                assertEquals(6,labels.size);assertEquals(order.orderNumber,labels[order.id]);assertTrue(labels.getValue(payment.id).startsWith("PAY-"))
+                val foreign=Json.decodeFromString<com.orderflow.users.DisplayIdResponse>(client.postJson("/auth/display-ids",requested,outsider.accessToken).bodyAsText()).labels
+                assertFalse(foreign.containsKey(order.id));assertFalse(foreign.containsKey(customer.id));assertFalse(foreign.containsKey(payment.id))
+                val path="/manager/staff/${staff.account.id}/action"
+                assertEquals(HttpStatusCode.NotFound,client.postJson(path,com.orderflow.users.StaffAction("SUSPEND"),outsider.accessToken).status)
+                assertEquals(HttpStatusCode.NotFound,client.postJson("/manager/staff/$ownerId/action",com.orderflow.users.StaffAction("SUSPEND"),owner.accessToken).status)
+                assertEquals(HttpStatusCode.OK,client.postJson(path,com.orderflow.users.StaffAction("SUSPEND"),owner.accessToken).status)
+                assertEquals(HttpStatusCode.Unauthorized,client.getWithToken("/manager/orders",active.accessToken).status)
+                assertEquals(HttpStatusCode.OK,client.postJson(path,com.orderflow.users.StaffAction("UNSUSPEND"),owner.accessToken).status)
+                val activeAgain=login(staff.account.accessCode,personal)
+                val reset=client.postJson(path,com.orderflow.users.StaffAction("RESET_PASSWORD"),owner.accessToken);assertEquals(HttpStatusCode.OK,reset.status)
+                assertEquals(HttpStatusCode.Unauthorized,client.getWithToken("/auth/me",activeAgain.accessToken).status)
+                val resetPassword=checkNotNull(Json.decodeFromString<com.orderflow.users.StaffResult>(reset.bodyAsText()).temporaryPassword)
+                assertTrue(login(staff.account.accessCode,resetPassword).mustChangePassword)
+                assertEquals(HttpStatusCode.OK,client.postJson(path,com.orderflow.users.StaffAction("ARCHIVE"),owner.accessToken).status)
+                assertEquals(HttpStatusCode.Unauthorized,client.postJson("/auth/login",LoginRequest(staff.account.accessCode,resetPassword)).status)
+                assertEquals(HttpStatusCode.OK,client.postJson(path,com.orderflow.users.StaffAction("RESTORE"),owner.accessToken).status)
+                assertTrue(login(staff.account.accessCode,resetPassword).mustChangePassword)
+            } finally {
+                db().use{c->
+                    for(sql in listOf("DELETE FROM notifications WHERE order_id IN(SELECT id FROM orders WHERE manager_id=?)","DELETE FROM payments WHERE order_id IN(SELECT id FROM orders WHERE manager_id=?)","DELETE FROM order_items WHERE order_id IN(SELECT id FROM orders WHERE manager_id=?)","DELETE FROM orders WHERE manager_id=?","DELETE FROM customers WHERE manager_id=?","DELETE FROM users WHERE business_owner_id=?","DELETE FROM users WHERE id=?"))c.prepareStatement(sql).use{q->q.setObject(1,ownerId);q.executeUpdate()}
+                    c.prepareStatement("DELETE FROM users WHERE id=?").use{q->q.setObject(1,outsiderId);q.executeUpdate()}
+                    c.prepareStatement("DELETE FROM products WHERE id=?").use{q->q.setObject(1,productId);q.executeUpdate()}
+                }
+            }
+        }
+    }
+
     private suspend inline fun <reified T> HttpClient.postJson(
         path: String,
         payload: T,

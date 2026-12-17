@@ -9,7 +9,7 @@ import retrofit2.http.*
 @Keep data class CustomerStatus(val active:Boolean)
 @Keep data class ReportOrder(val id:String,val number:String,val status:String,val total:Long,val paid:Long,val outstanding:Long,val date:String)
 @Keep data class CustomerHistory(val count:Long,val total:Long,val paid:Long,val outstanding:Long,val orders:List<ReportOrder>)
-@Keep data class AuditEvent(val id:String,val type:String,val date:String,val amount:Long?,val actor:String?,val role:String?,val courierId:String?,val reference:String,val detail:String,val actorId:String?=null,val orderId:String?=null,val transactionId:String?=null,val withdrawalId:String?=null,val currency:String="USD",val previousStatus:String?=null,val newStatus:String?=null)
+@Keep data class AuditEvent(val id:String,val type:String,val date:String,val amount:Long?,val actor:String?,val role:String?,val courierId:String?,val reference:String,val detail:String,val actorId:String?=null,val orderId:String?=null,val transactionId:String?=null,val withdrawalId:String?=null,val currency:String="USD",val previousStatus:String?=null,val newStatus:String?=null,val displayId:String="")
 @Keep data class RankedValue(val id:String,val name:String,val count:Long,val value:Long)
 @Keep data class TrendPoint(val day:String,val count:Long,val value:Long)
 @Keep data class CourierTotals(val id:String,val name:String,val completed:Long,val periodEarnings:Long,val totalEarnings:Long,val withdrawn:Long,val available:Long,val reserved:Long)

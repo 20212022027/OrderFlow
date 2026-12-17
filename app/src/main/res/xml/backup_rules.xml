@@ -4,5 +4,6 @@
     <exclude
         domain="sharedpref"
         path="orderflow_secure_session.xml" />
+    <exclude domain="sharedpref" path="orderflow_push.xml" />
 
 </full-backup-content>

@@ -20,8 +20,11 @@ data class AuthenticatedUser(
     val id: UUID,
     val role: UserRole,
     val mustChangePassword: Boolean,
-    val authVersion: Long
-)
+    val authVersion: Long,
+    val businessOwnerId: UUID? = null
+) {
+    val scopeId: UUID get() = businessOwnerId ?: id
+}
 
 @Serializable
 data class CurrentUserResponse(
@@ -90,7 +93,8 @@ fun Application.configureJwtAuthentication() {
                         mustChangePassword =
                             user.mustChangePassword,
                         authVersion =
-                            user.authVersion
+                            user.authVersion,
+                        businessOwnerId = user.businessOwnerId
                     )
                 } else {
                     null
@@ -108,7 +112,10 @@ fun Application.configureJwtAuthentication() {
         }
     }
 
+    configureSessionRenewalRoutes(dataSource,jwtService)
     configureProfileRoutes(dataSource)
+    com.orderflow.users.configureStaffRoutes(this, dataSource)
+    com.orderflow.users.configureDisplayIdRoutes(this, dataSource)
 
     routing {
         authenticate("orderflow-jwt") {

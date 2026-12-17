@@ -162,19 +162,15 @@ private fun LoginHeader() {
         Surface(
             modifier = Modifier.size(80.dp),
             shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ) {
 
             Box(
                 contentAlignment = Alignment.Center
             ) {
 
-                Text(
-                    text = "OF",
-                    style =
-                        MaterialTheme.typography.headlineLarge
-                )
+                OrderFlowMark(Modifier.size(46.dp))
             }
         }
 

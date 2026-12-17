@@ -2,6 +2,13 @@
 package com.example.orderflow.ui.manager.dashboard
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import com.example.orderflow.domain.model.OrderStatus
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,6 +61,8 @@ fun ManagerDashboardScreen(
 
         viewModel.refresh()
     }
+    ForegroundRefresh(10_000, true, viewModel::poll)
+    ForegroundRefresh(60_000, true, viewModel::pollFinancial)
 
     Column(
         modifier = Modifier
@@ -78,13 +87,13 @@ fun ManagerDashboardScreen(
             ) {
 
                 Text(
-                    text = "Welcome, Manager",
+                    text = "Manager Dashboard",
                     style =
                         MaterialTheme.typography.headlineMedium
                 )
 
                 Text(
-                    text = "Business overview",
+                    text = "Business overview · latest 50 orders",
                     style = MaterialTheme.typography.bodyMedium,
                     color =
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -141,8 +150,9 @@ fun ManagerDashboardScreen(
 
             if (data != null) {
 
+                OrderStatistics(data)
                 OrderValueCard(data)
-
+                RecentOrderTrend(data)
                 FinancialOverview(
                     data = state.financialData,
                     isLoading = state.isLoading,
@@ -150,15 +160,11 @@ fun ManagerDashboardScreen(
                     onRetry = viewModel::refresh
                 )
 
-                OrderStatistics(data)
-
                 ActiveProductsCard(
                     count = data.activeProductCount
                 )
 
-                QuickActions(
-                    onNavigate = onNavigate
-                )
+                OutlinedButton(onClick = { onNavigate(AppDestination.ANALYTICS) }, modifier = Modifier.fillMaxWidth()) { Text("View advanced analytics") }
 
                 RecentOrders(
                     data = data,
@@ -178,57 +184,8 @@ private fun OrderValueCard(
     data: ManagerDashboardData
 ) {
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary
-    ) {
-
-        Column(
-            modifier = Modifier.padding(
-                OrderFlowSpacing.ExtraLarge
-            ),
-
-            verticalArrangement = Arrangement.spacedBy(
-                OrderFlowSpacing.Small
-            )
-        ) {
-
-            Text(
-                text = "Total order value",
-                style = MaterialTheme.typography.bodyMedium
-            )
-
-            Text(
-                text = MoneyFormatter.format(
-                    data.totalOrderValue
-                ),
-                style =
-                    MaterialTheme.typography.displaySmall
-            )
-
-            Text(
-                text = "Excluding cancelled orders",
-                style = MaterialTheme.typography.bodySmall
-            )
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme
-                    .onPrimary.copy(alpha = 0.25f)
-            )
-
-            Text(
-                text = "Based on ${data.totalOrders} loaded orders",
-                style = MaterialTheme.typography.bodySmall
-            )
-
-            Text(
-                text = "Order value is not received revenue.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-    }
+    MoneyHero("Total order value", MoneyFormatter.format(data.totalOrderValue),
+        "Excluding cancelled orders · not received revenue", AppDestination.MANAGER_ORDERS.icon)
 }
 
 @Composable
@@ -327,24 +284,11 @@ private fun StatisticCard(
     modifier: Modifier = Modifier
 ) {
 
-    OrderFlowCard(
-        modifier = modifier
-    ) {
-
-        Text(
-            text = value.toString(),
-            style =
-                MaterialTheme.typography.headlineLarge,
-            color = color
-        )
-
-        Text(
-            text = title,
-            style =
-                MaterialTheme.typography.bodyMedium,
-            color =
-                MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    Surface(modifier = modifier, color = color.copy(alpha = .10f), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value.toString(), style = MaterialTheme.typography.headlineLarge, color = color)
+        }
     }
 }
 
@@ -394,122 +338,6 @@ private fun ActiveProductsCard(
 }
 
 @Composable
-private fun QuickActions(
-    onNavigate: (AppDestination) -> Unit
-) {
-
-    Text(
-        text = "Quick Actions",
-        style = MaterialTheme.typography.titleLarge
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-
-        horizontalArrangement = Arrangement.spacedBy(
-            OrderFlowSpacing.Medium
-        )
-    ) {
-
-        QuickActionCard(
-            title = "Manage Orders",
-            destination =
-                AppDestination.MANAGER_ORDERS,
-
-            onNavigate = onNavigate,
-            modifier = Modifier.weight(1f)
-        )
-
-        QuickActionCard(
-            title = "Products",
-            destination = AppDestination.PRODUCTS,
-            onNavigate = onNavigate,
-            modifier = Modifier.weight(1f)
-        )
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-
-        horizontalArrangement = Arrangement.spacedBy(
-            OrderFlowSpacing.Medium
-        )
-    ) {
-
-        QuickActionCard(
-            title = "Couriers",
-            destination = AppDestination.COURIERS,
-            onNavigate = onNavigate,
-            modifier = Modifier.weight(1f)
-        )
-
-        QuickActionCard(
-            title = "Withdrawals",
-            destination =
-                AppDestination.MANAGER_WITHDRAWALS,
-
-            onNavigate = onNavigate,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun QuickActionCard(
-    title: String,
-    destination: AppDestination,
-    onNavigate: (AppDestination) -> Unit,
-    modifier: Modifier = Modifier
-) {
-
-    Card(
-        onClick = {
-            onNavigate(destination)
-        },
-
-        modifier = modifier,
-
-        shape = MaterialTheme.shapes.large,
-
-        colors = CardDefaults.cardColors(
-            containerColor =
-                MaterialTheme.colorScheme.surface
-        ),
-
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = 2.dp
-        )
-    ) {
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(OrderFlowSpacing.Large),
-
-            horizontalAlignment =
-                Alignment.CenterHorizontally,
-
-            verticalArrangement = Arrangement.spacedBy(
-                OrderFlowSpacing.Small
-            )
-        ) {
-
-            Icon(
-                imageVector = destination.icon,
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-    }
-}
-
-@Composable
 private fun RecentOrders(
     data: ManagerDashboardData,
     onViewAll: () -> Unit
@@ -551,11 +379,13 @@ private fun RecentOrders(
 
             OrderFlowCard {
 
-                Text(
-                    text = order.orderNumber,
-                    style =
-                        MaterialTheme.typography.titleMedium
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconTile(AppDestination.MANAGER_ORDERS.icon)
+                    Column(Modifier.weight(1f)) {
+                        Text(order.orderNumber, style = MaterialTheme.typography.titleMedium)
+                        Text(order.customerName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -641,7 +471,7 @@ private fun FinancialOverviewCard(
         )
 
         Text(
-            text = "Based on ${data.orderCount} non-cancelled orders",
+            text = "Last calculated from ${data.orderCount} non-cancelled orders",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -822,5 +652,29 @@ private fun FinancialValueRow(
             style = MaterialTheme.typography.titleMedium,
             color = valueColor
         )
+    }
+}
+
+@Composable
+private fun RecentOrderTrend(data: ManagerDashboardData) {
+    val today = LocalDate.now(ZoneOffset.UTC)
+    val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
+    val counts = days.map { day -> data.orders.count { Instant.ofEpochMilli(it.createdAt).atZone(ZoneOffset.UTC).toLocalDate() == day } }
+    val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
+    OrderFlowCard {
+        Text("Orders · last 7 days", style = MaterialTheme.typography.titleLarge)
+        Text("UTC · based on up to 50 loaded orders, not full history", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+            days.forEachIndexed { i, day ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(counts[i].toString(), style = MaterialTheme.typography.labelMedium)
+                    Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.BottomCenter) {
+                        if (counts[i] > 0) Box(Modifier.fillMaxWidth(.72f).height((84f * counts[i] / max).dp).clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(MaterialTheme.colorScheme.primary))
+                        else Box(Modifier.fillMaxWidth(.72f).height(2.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                    }
+                    Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
     }
 }

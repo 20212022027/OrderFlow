@@ -246,7 +246,7 @@ fun Application.configureOrderRoutes() {
                         deliveryAddress = deliveryAddress,
                         items = items,
                         courierReward = request.courierReward,
-                        managerId = manager.id,
+                        managerId = manager.scopeId,
                         notes = notes,
                         scheduledDeliveryAt = scheduledAt,
                         deliveryMethod = request.deliveryMethod,
@@ -264,7 +264,7 @@ fun Application.configureOrderRoutes() {
                     return@post
 
                 } catch (e: IllegalArgumentException) {
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid order data or courier reward"))
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid order data or courier reward (maximum 20% of order total)"))
                     return@post
                 } catch (e: ArithmeticException) {
 

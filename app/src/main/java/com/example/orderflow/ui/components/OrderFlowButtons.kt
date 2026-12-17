@@ -7,6 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.orderflow.ui.theme.LocalAppearance
 import com.example.orderflow.ui.theme.OrderFlowDimensions
 import com.example.orderflow.ui.theme.OrderFlowSpacing
 
@@ -25,7 +28,8 @@ fun OrderFlowPrimaryButton(
             min = OrderFlowDimensions.ButtonHeight
         ),
         enabled = enabled && !isLoading,
-        shape = MaterialTheme.shapes.medium
+        shape = MaterialTheme.shapes.large,
+        colors = ButtonDefaults.buttonColors(containerColor = actionColor(text, true), contentColor = Color.White)
     ) {
 
         Row(
@@ -70,7 +74,8 @@ fun OrderFlowSecondaryButton(
             min = OrderFlowDimensions.ButtonHeight
         ),
         enabled = enabled,
-        shape = MaterialTheme.shapes.medium
+        shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = actionColor(text, false))
     ) {
 
         Text(
@@ -78,4 +83,20 @@ fun OrderFlowSecondaryButton(
             style = MaterialTheme.typography.labelLarge
         )
     }
+}
+
+@Composable
+private fun actionColor(text: String, filled: Boolean): Color {
+    val label = text.trim().lowercase(java.util.Locale.ROOT)
+    val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val pair = when {
+        label.startsWith("cancel") || label.startsWith("reject") || label.startsWith("remove") || label.contains("logout") || label.contains("log out") -> 0xFFB91C1CL to 0xFFFCA5A5L
+        label.startsWith("archive") || label.startsWith("suspend") -> 0xFF9A3412L to 0xFFFDBA74L
+        label.startsWith("restore") || label.startsWith("unsuspend") -> 0xFF0F766EL to 0xFF5EEAD4L
+        label.startsWith("confirm") || label.startsWith("accept") || label.startsWith("save") || label.startsWith("record") -> 0xFF166534L to 0xFF86EFACL
+        label.startsWith("withdraw") || label.contains("withdrawal") -> 0xFF6D28D9L to 0xFFC4B5FDL
+        label.contains("refresh") -> 0xFF475569L to 0xFFCBD5E1L
+        else -> 0xFF1D4ED8L to 0xFF93C5FDL
+    }
+    return Color(if (dark && !filled) pair.second else pair.first)
 }

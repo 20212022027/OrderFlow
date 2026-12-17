@@ -26,6 +26,7 @@ fun Application.configureManagerOrderActionRoutes() {
         return
     }
 
+    configureOrderEditRoutes(dataSource)
     val repository =
         OrderCancellationRepository(dataSource)
 
@@ -60,7 +61,7 @@ fun Application.configureManagerOrderActionRoutes() {
 
                 val cancelled = repository.cancelOrder(
                     orderId = orderId,
-                    managerId = manager.id
+                    managerId = manager.scopeId
                 )
 
                 if (!cancelled) {

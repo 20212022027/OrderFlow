@@ -208,7 +208,7 @@ class WalletIntegrationTest {
                                 name = "Wallet Test Product",
                                 article = marker,
                                 category = "Test",
-                                price = 2000
+                                price = 5000
                             )
                         ),
                         201

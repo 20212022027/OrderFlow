@@ -56,3 +56,9 @@ captures/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local Firebase credentials and configuration
+/app/google-services.json
+/docker-compose.override.yml
+firebase-service-account.json
+*firebase-adminsdk*.json

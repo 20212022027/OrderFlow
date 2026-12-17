@@ -36,7 +36,7 @@ class WithdrawalConfirmationRepository(
                     SELECT status
                     FROM withdrawal_requests
                     WHERE id = ?
-                      AND manager_id = ?
+                      AND manager_id = orderflow_scope(?)
                       AND manager_confirmed_at IS NULL
                       AND courier_confirmed_at IS NULL
                       AND status = 'PROCESSING'

@@ -2,11 +2,15 @@ package com.example.orderflow.ui.manager.operations
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import com.example.orderflow.ui.navigation.AppDestination
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -22,16 +26,19 @@ fun ManagerOrdersScreen(initialOrderId: String? = null, onInitialOrderConsumed: 
         ManagerOrdersViewModel(app.container.managerOrderRepository, app.container.productRepository, app.container.managerPaymentRepository)
     } }
     val vm: ManagerOrdersViewModel = viewModel(factory = factory)
+    com.example.orderflow.ui.navigation.ReportDetail(vm.page != OrderPage.LIST)
     SideEffect { onBusyChanged(vm.busy) }
     DisposableEffect(vm) { onDispose { onBusyChanged(false) } }
     LaunchedEffect(vm, initialOrderId, vm.busy) {
         if (!vm.busy && initialOrderId != null) { vm.open(initialOrderId); onInitialOrderConsumed() }
         else if (initialOrderId == null && !vm.busy && vm.page == OrderPage.LIST && !vm.listLoaded && vm.error == null) vm.load()
     }
+    ForegroundRefresh(3_000, vm.page == OrderPage.LIST, vm::pollList)
+    ForegroundRefresh(5_000, vm.page == OrderPage.DETAILS && (vm.order == null || vm.summary == null), vm::pollDetails)
     BackHandler(enabled = vm.page != OrderPage.LIST || vm.busy) { if (!vm.busy) vm.back() }
     key(vm.page, vm.selectedId) {
         OperationsColumn {
-            if (vm.page != OrderPage.LIST) OrderFlowSecondaryButton("Back to Orders", vm::back, enabled = !vm.busy)
+
             OperationFeedback(vm.busy, vm.error, vm.message)
             when (vm.page) {
                 OrderPage.LIST -> OrderList(vm)
@@ -57,12 +64,19 @@ private fun OrderList(vm: ManagerOrdersViewModel) {
     if (vm.listLoaded && filtered.isEmpty()) OrderFlowEmptyState("No orders", "No matching orders on this page.")
     filtered.forEach { order ->
         OrderFlowCard {
-            Text(order.orderNumber, style = MaterialTheme.typography.titleMedium)
-            Text("${order.customerName} · ${order.customerPhone}")
-            Text(order.deliveryAddress)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                IconTile(AppDestination.MANAGER_ORDERS.icon)
+                Column(Modifier.weight(1f)) {
+                    Text(order.orderNumber, style = MaterialTheme.typography.titleMedium)
+                    Text(order.customerName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             OrderStatusChip(order.status.name)
-            Text("Total: ${money(order.totalAmount)}  •  Reward: ${money(order.courierReward)}")
-            Text(dateLabel(order.createdAt))
+            Text(order.customerPhone, style = MaterialTheme.typography.bodySmall)
+            Text(order.deliveryAddress, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ValueLine("Total", money(order.totalAmount))
+            ValueLine("Courier reward", money(order.courierReward))
+            Text(dateLabel(order.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OrderFlowSecondaryButton("Order details", { vm.open(order.id) }, enabled = !vm.busy)
         }
     }
@@ -87,10 +101,7 @@ private fun OrderCreate(vm: ManagerOrdersViewModel) {
         }
         OrderFlowTextField(vm.address, { vm.address = it }, if (vm.deliveryMethod == "SELF_PICKUP") "Pickup location" else "Delivery Address", enabled = editable, singleLine = false)
         OrderFlowTextField(vm.notes, { vm.notes = it }, "Notes (optional)", enabled = editable, singleLine = false)
-        OrderFlowTextField(vm.schedule, { vm.schedule = it }, "Delivery date (optional, ISO with offset)", enabled = editable)
-        Text("Example: ${futureExample()}")
-        FutureDatePicker(vm.schedule, editable) { vm.schedule = it }
-        OrderFlowSecondaryButton("Set tomorrow", { vm.schedule = futureExample() }, enabled = editable)
+        DeliveryDatePicker(vm.schedule, editable) { vm.schedule = it }
     }
     Text("Products", style = MaterialTheme.typography.titleLarge)
     OrderFlowSecondaryButton("Refresh products", vm::refresh, enabled = editable)
@@ -104,7 +115,7 @@ private fun OrderCreate(vm: ManagerOrdersViewModel) {
             val q = vm.quantities[product.id]
             if (q == null) OrderFlowSecondaryButton("Add product", { vm.quantity(product.id, "1") }, enabled = editable)
             else {
-                OrderFlowTextField(q, { vm.quantity(product.id, it) }, "Quantity", enabled = editable, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                QuantityStepper(q, editable) { vm.quantity(product.id, it) }
                 OrderFlowSecondaryButton("Remove product", { vm.quantity(product.id, null) }, enabled = editable)
             }
         }
@@ -116,11 +127,12 @@ private fun OrderCreate(vm: ManagerOrdersViewModel) {
         val reward = ManagerOperationRules.cents(vm.reward)
         if (vm.deliveryMethod == "COURIER_DELIVERY") OrderFlowTextField(vm.reward, { vm.reward = it }, "Courier Reward (USD)", enabled = editable, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         else Text("Self pickup: no courier reward.")
+        if (vm.deliveryMethod == "COURIER_DELIVERY") RewardLimitHint(total, reward)
         Text("Estimated order total: ${total?.let(::money) ?: "—"}")
         Text("Courier reward: ${reward?.let(::money) ?: "—"}")
         Text("Estimated manager revenue: ${if (total != null && reward != null && reward <= total) money(total - reward) else "—"}")
         Text("Reward is deducted from the order total, not added to the customer price. Final prices are confirmed by the server.")
-        OrderFlowPrimaryButton("Create Order", { confirm = true }, enabled = editable && vm.productsLoaded)
+        OrderFlowPrimaryButton("Create Order", { confirm = true }, enabled = editable && vm.productsLoaded && total != null && reward != null && ManagerOperationRules.validReward(total, reward))
     }
     if (confirm) ConfirmOperation("Create order?", "Verify customer data, products and estimated total. Delivery availability depends on the selected delivery method.", { confirm = false }) { confirm = false; vm.submit() }
 }
@@ -130,27 +142,15 @@ private fun OrderDetailsContent(vm: ManagerOrdersViewModel) {
     val order = vm.order
     OrderFlowSecondaryButton("Refresh order", vm::refresh, enabled = !vm.busy)
     if (order == null) return
-    OrderFlowCard {
-        Text(order.orderNumber, style = MaterialTheme.typography.titleLarge)
-        OrderStatusChip(order.status.name)
-        Text("Delivery method: ${order.deliveryMethod.replace('_', ' ')}")
-        Text("Customer: ${order.customerName}")
-        Text("Phone: ${order.customerPhone}")
-        Text("Address: ${order.deliveryAddress}")
-        Text("Created: ${dateLabel(order.createdAt)}")
-        Text("Scheduled delivery: ${dateLabel(order.scheduledDeliveryAt)}")
-        Text("Notes: ${order.notes.ifBlank { "—" }}")
-        val courierName = listOfNotNull(order.courierFirstName, order.courierLastName).joinToString(" ").trim()
-        Text("Courier: ${courierName.ifBlank { order.courierId ?: "Not assigned" }}")
-        order.courierId?.let { Text("Courier ID: $it") }
+    OrderHeaderCard(order, manager = true)
+    OrderAddressCard(order, enabled = !vm.busy)
+    OrderDeliveryCard(order, manager = true)
+    OrderItemsCard(order)
+    var editing by remember(order.id) { mutableStateOf(false) }
+    if (order.status in setOf(OrderStatus.AVAILABLE,OrderStatus.ACCEPTED)) {
+        OrderFlowSecondaryButton("Edit order", { editing=true;vm.loadEditProducts() },enabled=!vm.busy)
     }
-    OrderFlowCard {
-        Text("Items", style = MaterialTheme.typography.titleLarge)
-        order.items.forEach { item -> Text("${item.productName} × ${item.quantity}  ·  ${money(item.unitPrice)}  =  ${money(item.totalPrice)}") }
-        Text("Order total: ${money(order.totalAmount)}")
-        Text("Courier reward: ${money(order.courierReward)}")
-        Text("Expected manager revenue: ${money(order.netRevenue)}")
-    }
+    if(editing) EditItemsDialog(order,vm.products,vm.productsLoaded,vm.busy,{editing=false}){items,reward->editing=false;vm.editItems(order,items,reward)}
     val summary = vm.summary ?: return
     var amount by rememberSaveable(order.id) { mutableStateOf("") }
     var methodName by rememberSaveable(order.id) { mutableStateOf(PaymentMethod.CASH.name) }
@@ -159,17 +159,19 @@ private fun OrderDetailsContent(vm: ManagerOrdersViewModel) {
     var confirmCancel by remember { mutableStateOf(false) }
     var decision by remember(order.id) { mutableStateOf<String?>(null) }
     var reason by remember(order.id) { mutableStateOf("") }
+    ForegroundRefresh(5_000, !editing && !confirmPayment && !confirmCancel && decision == null, vm::pollDetails)
     LaunchedEffect(vm.message) { if (vm.message == "Payment recorded") amount = "" }
     OrderFlowCard {
         Text("Payments", style = MaterialTheme.typography.titleLarge)
-        Text("Status: ${summary.paymentStatus.name}")
-        Text("Paid: ${money(summary.paidAmount)}")
-        Text("Remaining: ${money(summary.remainingAmount)}")
-        Text("Cash: ${money(summary.cashPaid)}")
-        Text("Card: ${money(summary.cardPaid)}")
+        ValueLine("Status", summary.paymentStatus.name.replace('_', ' '))
+        ValueLine("Paid", money(summary.paidAmount))
+        ValueLine("Remaining", money(summary.remainingAmount), MaterialTheme.colorScheme.primary)
+        HorizontalDivider()
+        ValueLine("Cash", money(summary.cashPaid))
+        ValueLine("Card", money(summary.cardPaid))
         PaymentResolutionDetails(summary)
-        Text("Sales received (excluding excess): ${money(minOf(summary.paidAmount, summary.totalAmount))}")
-        if (summary.approvedShortfall > 0) Text("Net after courier reward: ${money(summary.paidAmount - order.courierReward)}")
+        ValueLine("Sales received (excluding excess)", money(minOf(summary.paidAmount, summary.totalAmount)))
+        if (summary.approvedShortfall > 0) ValueLine("Net after courier reward", money(summary.paidAmount - order.courierReward))
         val issueActions = ManagerOperationRules.issueActions(order, summary)
         if ("ACCEPTED" in issueActions) OrderFlowPrimaryButton("Accept short payment", { reason = ""; decision = "ACCEPTED" }, enabled = !vm.busy && !vm.paymentUncertain)
         if ("REQUIRE_FULL" in issueActions) OrderFlowSecondaryButton("Require full payment", { reason = ""; decision = "REQUIRE_FULL" }, enabled = !vm.busy && !vm.paymentUncertain)
@@ -194,8 +196,9 @@ private fun OrderDetailsContent(vm: ManagerOrdersViewModel) {
         Text("Payment History", style = MaterialTheme.typography.titleLarge)
         if (vm.payments.isEmpty()) Text("No payments")
         vm.payments.forEach { payment ->
-            Text("${money(payment.amount)} · ${payment.method.name} · ${dateLabel(payment.createdAt)}")
-            Text("Received by: ${payment.receivedByUserId}")
+            ValueLine(payment.method.name, money(payment.amount))
+            Text(dateLabel(payment.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Payment: ${readableId(payment.id)} · Received by: ${readableId(payment.receivedByUserId)}", style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
         }
     }
@@ -214,4 +217,47 @@ private fun OrderDetailsContent(vm: ManagerOrdersViewModel) {
         })
     }
 
+}
+
+@Composable private fun EditItemsDialog(order:OrderDetails, products:List<Product>, loaded:Boolean, busy:Boolean, close:()->Unit, save:(List<OrderItemInput>,Long)->Unit) {
+    var quantities by remember(order.id){mutableStateOf(order.items.associate{it.productId to it.quantity.toString()})}
+    val previous=order.items.associateBy{it.productId}
+    val ids=(previous.keys+products.map{it.id}).distinct()
+    var rewardText by remember(order.id){mutableStateOf(java.math.BigDecimal.valueOf(order.courierReward,2).toPlainString())}
+    val reward=if(order.deliveryMethod=="SELF_PICKUP") 0L else ManagerOperationRules.cents(rewardText)
+    val total=runCatching {
+        require(quantities.size in 1..100)
+        quantities.entries.fold(0L){sum,(id,raw)->
+            val quantity=raw.toInt();require(quantity in 1..10000)
+            val price=previous[id]?.unitPrice?:products.first{it.id==id}.price
+            Math.addExact(sum,Math.multiplyExact(price,quantity.toLong()))
+        }
+    }.getOrNull()
+    val valid=total!=null&&reward!=null&&ManagerOperationRules.validReward(total,reward)&&(quantities!=order.items.associate{it.productId to it.quantity.toString()}||reward!=order.courierReward)
+    AlertDialog(onDismissRequest={if(!busy)close()},title={Text("Edit order")},text={
+        Column(Modifier.heightIn(max=440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("If a courier has accepted this order, saving releases the assignment. The server checks payments and the current delivery status.")
+            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(order.deliveryMethod=="COURIER_DELIVERY") OrderFlowTextField(rewardText,{rewardText=it},"Courier Reward (USD)",enabled=!busy,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            else Text("Self pickup: no courier reward.")
+            if (order.deliveryMethod == "COURIER_DELIVERY") RewardLimitHint(total, reward)
+            Text("Order total: ${total?.let(::money) ?: "—"}")
+            Text("Estimated manager revenue: ${if(total!=null&&reward!=null&&reward<=total) money(total-reward) else "—"}")
+            ids.forEach{id->val old=previous[id];val p=products.firstOrNull{it.id==id};val q=quantities[id]
+                Text(old?.productName?:p?.name.orEmpty());Text(money(old?.unitPrice?:p?.price?:0))
+                if(q==null)OrderFlowSecondaryButton("Add product",{quantities=quantities+(id to "1")},enabled=!busy&&p!=null)
+                else{QuantityStepper(q,!busy){quantities=quantities+(id to it)};OrderFlowSecondaryButton("Remove product",{quantities=quantities-id},enabled=!busy)}
+            }
+        }
+    },confirmButton={TextButton(enabled=!busy&&loaded&&valid,onClick={save(quantities.map{(id,q)->OrderItemInput(id,q.toInt())},requireNotNull(reward))}){Text("Save changes")}},dismissButton={TextButton(enabled=!busy,onClick=close){Text("Cancel")}})
+}
+
+@Composable
+private fun RewardLimitHint(total: Long?, reward: Long?) {
+    val max = total?.let(ManagerOperationRules::maxReward)
+    val invalid = total != null && reward != null && !ManagerOperationRules.validReward(total, reward)
+    Text("Maximum courier reward: ${ManagerOperationRules.MAX_REWARD_PERCENT}%${max?.let { " (${money(it)})" } ?: ""}",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    if (invalid) Text("Reduce the courier reward to continue.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }

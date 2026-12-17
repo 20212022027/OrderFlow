@@ -7,6 +7,8 @@ import com.example.orderflow.domain.model.OrderInput
 import com.example.orderflow.domain.model.OrderStatus
 
 interface ManagerOrderRepository {
+    suspend fun editItems(order:OrderDetails,items:List<com.example.orderflow.domain.model.OrderItemInput>,courierReward:Long):ApiResult<Unit> = ApiResult.Failure("Order editing is unavailable")
+
 
     suspend fun getOrders(
         status: OrderStatus? = null,

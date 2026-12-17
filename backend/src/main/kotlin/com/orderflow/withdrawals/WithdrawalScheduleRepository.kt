@@ -31,7 +31,7 @@ class WithdrawalScheduleRepository(
                     UPDATE withdrawal_requests
                     SET
                         status = 'SCHEDULED',
-                        manager_id = ?,
+                        manager_id = orderflow_scope(?),
                         scheduled_at = ?,
                         meeting_location = ?,
                         manager_note = ?,
@@ -41,7 +41,7 @@ class WithdrawalScheduleRepository(
                       AND status = 'PENDING'
                       AND (
                           manager_id IS NULL
-                          OR manager_id = ?
+                          OR manager_id = orderflow_scope(?)
                       )
                       AND ? > NOW()
                 """.trimIndent()

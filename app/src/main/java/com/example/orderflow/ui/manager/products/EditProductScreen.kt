@@ -149,13 +149,6 @@ fun EditProductScreen(
         )
     ) {
 
-        TextButton(
-            onClick = { requestBack() },
-            enabled = !state.isSaving
-        ) {
-
-            Text("Back")
-        }
 
         Text(
             text = "Edit Product",

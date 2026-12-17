@@ -14,7 +14,7 @@ data class BusinessStatusColors(
 
 @Composable
 fun businessStatusColors(
-    darkTheme: Boolean = isSystemInDarkTheme()
+    darkTheme: Boolean = LocalOrderFlowDark.current ?: isSystemInDarkTheme()
 ): BusinessStatusColors {
 
     return if (darkTheme) {

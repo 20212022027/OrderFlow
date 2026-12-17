@@ -18,6 +18,14 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class SecureTokenStorage(context: Context) {
+    private val pushContext = context.applicationContext
+
+    suspend fun withPushSession(binding: String, action: () -> Unit) = withContext(Dispatchers.IO) {
+        synchronized(storageLock) {
+            val current = readSessionLocked()
+            if (current != null && com.example.orderflow.push.PushRules.matches(current.accessToken,current.expiresAt,binding,System.currentTimeMillis())) action()
+        }
+    }
 
     private val preferences =
         context.applicationContext.getSharedPreferences(
@@ -70,62 +78,67 @@ class SecureTokenStorage(context: Context) {
     }
 
 
-    suspend fun saveSession(session: StoredSession) {
+    suspend fun saveSession(session: StoredSession) = withContext(Dispatchers.IO) {
+        synchronized(storageLock) { writeSessionLocked(session) }
+    }
 
-        withContext(Dispatchers.IO) {
-
-            synchronized(storageLock) {
-
-                require(session.accessToken.isNotBlank()) {
-                    "Access token must not be empty"
-                }
-
-                require(!session.isExpired()) {
-                    "Cannot save an expired session"
-                }
-
-                val payload = JSONObject()
-                    .put("accessToken", session.accessToken)
-                    .put("expiresAt", session.expiresAt)
-
-                val cipher = Cipher.getInstance(
-                    TRANSFORMATION
-                )
-
-                cipher.init(
-                    Cipher.ENCRYPT_MODE,
-                    getOrCreateKey()
-                )
-
-                val encrypted = cipher.doFinal(
-                    payload.toString()
-                        .toByteArray(Charsets.UTF_8)
-                )
-
-                val saved = preferences.edit()
-                    .putString(
-                        KEY_SESSION,
-                        Base64.encodeToString(
-                            encrypted,
-                            Base64.NO_WRAP
-                        )
-                    )
-                    .putString(
-                        KEY_IV,
-                        Base64.encodeToString(
-                            cipher.iv,
-                            Base64.NO_WRAP
-                        )
-                    )
-                    .commit()
-
-                check(saved) {
-                    "Failed to save session"
-                }
-
-                _sessionInvalidated.value = false
-            }
+    suspend fun renewIfCurrent(previous: StoredSession, next: StoredSession): Boolean = withContext(Dispatchers.IO) {
+        synchronized(storageLock) {
+            val current = readSessionLocked()
+            if (current == null || current.accessToken != previous.accessToken || current.expiresAt != previous.expiresAt) false
+            else { writeSessionLocked(next); true }
         }
+    }
+
+    private fun writeSessionLocked(session: StoredSession) {
+    require(session.accessToken.isNotBlank()) {
+        "Access token must not be empty"
+    }
+
+    require(!session.isExpired()) {
+        "Cannot save an expired session"
+    }
+
+    val payload = JSONObject()
+        .put("accessToken", session.accessToken)
+        .put("expiresAt", session.expiresAt)
+
+    val cipher = Cipher.getInstance(
+        TRANSFORMATION
+    )
+
+    cipher.init(
+        Cipher.ENCRYPT_MODE,
+        getOrCreateKey()
+    )
+
+    val encrypted = cipher.doFinal(
+        payload.toString()
+            .toByteArray(Charsets.UTF_8)
+    )
+
+    val saved = preferences.edit()
+        .putString(
+            KEY_SESSION,
+            Base64.encodeToString(
+                encrypted,
+                Base64.NO_WRAP
+            )
+        )
+        .putString(
+            KEY_IV,
+            Base64.encodeToString(
+                cipher.iv,
+                Base64.NO_WRAP
+            )
+        )
+        .commit()
+
+    check(saved) {
+        "Failed to save session"
+    }
+
+    _sessionInvalidated.value = false
     }
 
 
@@ -267,6 +280,7 @@ class SecureTokenStorage(context: Context) {
 
 
     private fun clearInternal() {
+        com.example.orderflow.push.PushClient.cancelAlerts(pushContext)
 
         check(preferences.edit().clear().commit()) {
             "Failed to clear session"

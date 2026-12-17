@@ -12,13 +12,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.orderflow.OrderFlowApplication
 import com.example.orderflow.domain.model.Product
 import com.example.orderflow.ui.components.*
-import com.example.orderflow.ui.navigation.AppDestination
 import com.example.orderflow.ui.theme.OrderFlowSpacing
 import com.example.orderflow.ui.theme.businessStatusColors
 import com.example.orderflow.utils.MoneyFormatter
@@ -219,13 +217,6 @@ fun ProductDetailsScreen(
                 Alignment.CenterVertically
         ) {
 
-            TextButton(
-                onClick = onBack,
-                enabled = !isChangingStatus
-            ) {
-
-                Text("Back")
-            }
 
             Spacer(
                 modifier = Modifier.weight(1f)
@@ -352,7 +343,7 @@ fun ProductDetailsScreen(
                                         statusState.errorMessage == null
                                 )
 
-            ProductOverviewCard(product)
+            ProductOverviewCard(product, onPhotoUpdated = onProductUpdated)
 
             OrderFlowPrimaryButton(
                 text = "Edit Product",
@@ -370,8 +361,6 @@ fun ProductDetailsScreen(
             ProductInformationCard(product)
 
             ProductDescriptionCard(product)
-
-            ProductImageInformationCard(product)
 
             ProductStatusActions(
                 product = product,
@@ -396,38 +385,11 @@ fun ProductDetailsScreen(
 
 @Composable
 private fun ProductOverviewCard(
-    product: Product
+    product: Product,
+    onPhotoUpdated: () -> Unit
 ) {
 
-    OrderFlowCard {
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(180.dp),
-
-            shape = MaterialTheme.shapes.large,
-
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-
-            Box(
-                contentAlignment = Alignment.Center
-            ) {
-
-                Icon(
-                    imageVector =
-                        AppDestination.PRODUCTS.icon,
-
-                    contentDescription = null,
-
-                    modifier = Modifier.size(72.dp),
-
-                    tint = MaterialTheme.colorScheme
-                        .onSurfaceVariant
-                )
-            }
-        }
+    ProductPhotoPanel(product, onPhotoUpdated = onPhotoUpdated) {
 
         Text(
             text = product.name,
@@ -472,6 +434,8 @@ private fun ProductInformationCard(
             text = "Product Information",
             style = MaterialTheme.typography.titleLarge
         )
+
+        Text("Product ID: ${readableId(product.id)}",style=MaterialTheme.typography.labelMedium)
 
         HorizontalDivider()
 
@@ -566,49 +530,7 @@ private fun ProductDescriptionCard(
 }
 
 
-@Composable
-private fun ProductImageInformationCard(
-    product: Product
-) {
 
-    OrderFlowCard {
-
-        Text(
-            text = "Product Image",
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        val imageUrl = product.imageUrl
-
-        if (imageUrl.isNullOrBlank()) {
-
-            Text(
-                text = "No image provided.",
-
-                style = MaterialTheme.typography.bodyMedium,
-
-                color = MaterialTheme.colorScheme
-                    .onSurfaceVariant
-            )
-
-        } else {
-
-            ProductInformationField(
-                label = "Image URL",
-                value = imageUrl
-            )
-
-            Text(
-                text = "Image preview is not available yet.",
-
-                style = MaterialTheme.typography.bodySmall,
-
-                color = MaterialTheme.colorScheme
-                    .onSurfaceVariant
-            )
-        }
-    }
-}
 
 
 @Composable

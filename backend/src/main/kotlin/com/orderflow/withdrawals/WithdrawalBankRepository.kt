@@ -27,7 +27,7 @@ class WithdrawalBankRepository(
                     UPDATE withdrawal_requests
                     SET
                         status = 'PROCESSING',
-                        manager_id = ?,
+                        manager_id = orderflow_scope(?),
                         updated_at = NOW()
                     WHERE id = ?
                       AND method = 'BANK_TRANSFER'
@@ -38,7 +38,7 @@ class WithdrawalBankRepository(
                       AND courier_confirmed_at IS NULL
                       AND (
                           manager_id IS NULL
-                          OR manager_id = ?
+                          OR manager_id = orderflow_scope(?)
                       )
                 """.trimIndent()
 

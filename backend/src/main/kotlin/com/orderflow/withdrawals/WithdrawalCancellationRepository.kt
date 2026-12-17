@@ -69,7 +69,7 @@ class WithdrawalCancellationRepository(
                         "courier_id = ?"
 
                     UserRole.MANAGER ->
-                        "(manager_id IS NULL OR manager_id = ?)"
+                        "(manager_id IS NULL OR manager_id = orderflow_scope(?))"
                 }
 
                 val lockSql = """
@@ -196,7 +196,7 @@ class WithdrawalCancellationRepository(
                         status = ?,
 
                         manager_id = COALESCE(
-                            ?::UUID,
+                            orderflow_scope(?::UUID),
                             manager_id
                         ),
 
